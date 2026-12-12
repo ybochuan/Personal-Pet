@@ -1,0 +1,10 @@
+{
+  "formatVersion": 1,
+  "id": "local-negative",
+  "name": "错误示例",
+  "author": "Personal Pet",
+  "license": "CC0-1.0",
+  "base": "shorthair",
+  "palette": {"body": "#547D79"},
+  "actions": {"idle": "../idle.svg"}
+}

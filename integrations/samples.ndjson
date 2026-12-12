@@ -1,0 +1,9 @@
+{"v":1,"source":"browser","event":"site-changed","category":"docs","at":"2026-01-01T01:02:03Z"}
+{"v":1,"source":"browser","event":"click","category":"code","at":"2026-01-01T01:02:05Z"}
+{"v":1,"source":"browser","event":"copy","category":"text","at":"2026-01-01T01:02:08Z"}
+{"v":1,"source":"browser","event":"paste","category":"docs","at":"2026-01-01T01:02:11Z"}
+{"v":1,"source":"lanrag","event":"file-opened","category":"pdf","at":"2026-01-01T01:02:14Z"}
+{"v":1,"source":"lanrag","event":"answer-ready","category":"docs","at":"2026-01-01T01:02:17Z"}
+{"v":1,"source":"script","event":"file-opened","category":"word","at":"2026-01-01T01:02:20Z"}
+{"v":1,"source":"script","event":"task.finished","category":"general","at":"2026-01-01T01:02:23Z","outcome":"failed"}
+{"v":1,"source":"vscode","event":"task.finished","category":"code","at":"2026-01-01T01:02:26Z","outcome":"success"}

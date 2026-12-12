@@ -1,0 +1,23 @@
+node_modules/
+dist/
+Personal Pet.html
+LanCompanion.html
+src-tauri/gen/
+src-tauri/icons/
+src-tauri/target/
+target/
+mouse-proof/
+*.log
+*.exe
+*.pdb
+*.msi
+*.zip
+*.7z
+*.db
+*.sqlite*
+.env
+.env.*
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

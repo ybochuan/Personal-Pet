@@ -1,0 +1,25 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Personal Pet",
+  "version": "1.2.0-beta.6.3",
+  "identifier": "app.lancompanion.beta3preview",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [{
+      "label": "main", "title": "Personal Pet", "width": 232, "height": 248,
+      "center": true, "decorations": false, "transparent": true, "shadow": false,
+      "resizable": false, "alwaysOnTop": true, "focus": false,
+      "skipTaskbar": true, "dragDropEnabled": false
+    }],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://api.open-meteo.com https://geocoding-api.open-meteo.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-src 'none'",
+      "devCsp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://api.open-meteo.com https://geocoding-api.open-meteo.com ws://127.0.0.1:1420; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'"
+    }
+  },
+  "bundle": {"active": false, "publisher": "Personal Pet", "icon": ["icons/icon.png","icons/icon.ico"]}
+}

@@ -1,0 +1,44 @@
+{
+  "id": "inkcat",
+  "name": "KuroCat 原版",
+  "accent": "#448b80",
+  "actions": {
+    "idle": "idle.svg",
+    "drowsy": "drowsy.svg",
+    "sleep": "sleep.svg",
+    "wake": "wake.svg",
+    "notice": "notice.svg",
+    "recoil": "recoil.svg",
+    "focus": "focus.svg",
+    "pet": "pet.svg",
+    "hunt": "hunt.svg",
+    "pounce": "pounce.svg",
+    "type": "type.svg",
+    "stretch": "stretch.svg",
+    "wink": "wink.svg",
+    "groom": "groom.svg"
+  },
+  "say": {
+    "site-changed": [
+      "墨团打开了小笔记本。"
+    ],
+    "click": [
+      "啪嗒。"
+    ],
+    "copy": [
+      "把重点放在这一边。"
+    ],
+    "paste": [
+      "要不要起一份干净的草稿？"
+    ],
+    "file-opened": [
+      "读到哪里，我就陪到哪里。"
+    ],
+    "answer-ready": [
+      "耳朵动了动：答案来啦。"
+    ],
+    "task.finished": [
+      "小爪盖章：这一件做完啦。"
+    ]
+  }
+}

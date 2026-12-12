@@ -1,0 +1,444 @@
+// Fair-weather interludes for KuroCat's native 360 × 320 stage.
+// t is a fraction of this single cue. No state, scene clock or weather selection lives here.
+type Ctx = CanvasRenderingContext2D
+type Paint = string | CanvasGradient
+const fairIds = new Set(['sunny','clear-night','passing-cloud','overcast','sunset','wind','hot','humid','cold','forecast-cold','uv','breeze'])
+export function fairWeatherVariant(id:string,intensity?:string) {
+  if(id==='hot'&&intensity==='light')return 'uv'
+  if(id==='wind'&&intensity==='moderate')return 'breeze'
+  return id
+}
+const pi = Math.PI
+function ease(x:number) {
+  x=Math.max(0,Math.min(1,x))
+  return x*x*(3-2*x)
+}
+const ramp=(t:number,a:number,b:number)=>ease((t-a)/(b-a))
+const pulse=(t:number,a:number,b:number,c:number,d:number)=>ramp(t,a,b)*(1-ramp(t,c,d))
+
+// Contacts are shared by the native rig and the prop passes, including in a still preview.
+function gust(t:number) {
+  const u=Math.min(1,Math.max(0,(t-.16)/.44))
+  return {x:184+86*(1-(1-u)**1.55),y:84-175*u+326*u*u,angle:-.07+.35*Math.sin(2*pi*u)+.1*u}
+}
+function glass(t:number) {
+  const push=ramp(t,.23,.36), lift=pulse(t,.41,.55,.68,.79)
+  return {x:130-29*push+54*lift,y:214-47*lift,push,lift,drank:ramp(t,.55,.68)}
+}
+function fan(t:number) {
+  const up=pulse(t,.16,.27,.72,.86)
+  const wave=(1-Math.cos(4*pi*Math.max(0,Math.min(1,(t-.28)/.44))))/2
+  return {x:144-7*up+3*wave,y:229-16*up-6*wave,angle:-1.1+.29*up+.49*wave,wave}
+}
+function jacket(t:number) {
+  const lift=ramp(t,.24,.53)
+  return {x:122-38*lift,y:195-43*lift-9*Math.sin(pi*lift)+4*ramp(t,.53,.6)}
+}
+
+// Apply as a transient patch after stepPhysicsExtras, never as a second cat or a scaled sprite.
+export function weatherFairPose(id:string,t:number,intensity?:string) {
+  id=fairWeatherVariant(id,intensity)
+  if(!fairIds.has(id))return undefined
+  const hold=(a:number,b:number,c=.78,d=.97)=>pulse(t,a,b,c,d)
+  const pose={
+    headYaw:0, headPitch:0, headTilt:0, headOffsetY:0, bodyShiftX:0, bodyTilt:0,
+    eyeGazeX:0, eyeGazeY:0, blinkProgress:0, earTwitch:0, earFold:0, yawnAmount:0,
+    lieIntensity:0, tailFlickX:0, tailFlickY:0, tailTyping:0, tailTip:{x:275,y:196},
+    leftPaw:{x:164,y:235}, rightPaw:{x:204,y:235}, leftPawActive:false, rightPawActive:false
+  }
+  function look(x:number,y:number,eyes:number,head:number) {
+    pose.eyeGazeX=x*eyes;pose.eyeGazeY=y*eyes
+    pose.headYaw=x*.78*head;pose.headPitch=y*.65*head
+  }
+  function paw(side:'left'|'right',x:number,y:number,reach:number) {
+    if(reach<=0)return
+    const pt=side==='left'?pose.leftPaw:pose.rightPaw
+    pt.x+=(x-pt.x)*reach;pt.y+=(y-pt.y)*reach
+    if(side==='left')pose.leftPawActive=true
+    else pose.rightPawActive=true
+  }
+  switch(id){
+    case 'sunny': {
+      const settle=hold(.4,.61,.79,.99),reach=hold(.16,.28,.36,.47)
+      look(-.87,.77,hold(.09,.15,.38,.55),hold(.12,.22,.41,.59))
+      paw('left',125,235-24*hold(.16,.23,.25,.32),reach)
+      // Native lie > .5 paints a sleep badge and lowers the seat. Settle the shoulders instead.
+      pose.headOffsetY=9*hold(.36,.47,.5,.62)+30*settle
+      pose.bodyTilt=-.1*settle;pose.headTilt=-.31*settle
+      pose.tailFlickX=-13*settle
+      pose.blinkProgress=.84*settle
+      pose.tailFlickY=24*hold(.52,.56,.79,.83)*Math.sin(4*pi*(t-.52)/.31)
+      break
+    }
+    case 'clear-night': {
+      const gaze=(v:number)=>-.84+.84*ramp(v,.29,.44)+.87*ramp(v,.43,.52)
+      const eyes=hold(.05,.14),head=hold(.08,.19)
+      look(gaze(t),-.88,eyes,head);pose.headYaw=.76*gaze(t-.035)*head
+      pose.headOffsetY=-6*head
+      pose.tailTyping=hold(.38,.65,.8,.99);pose.tailTip={x:160,y:243}
+      pose.earTwitch=3*hold(.48,.53,.55,.62)
+      break
+    }
+    case 'passing-cloud': {
+      look(-.76,.75,hold(.18,.29,.57,.79),hold(.21,.34,.61,.84))
+      paw('left',135,214,hold(.32,.41,.49,.61))
+      pose.headTilt=-.14*hold(.37,.47,.62,.8)
+      break
+    }
+    case 'overcast': {
+      const rest=hold(.07,.36,.79,.99)
+      look(-.79,-.29,hold(.11,.25),hold(.14,.29))
+      pose.headOffsetY=31*rest;pose.headTilt=-.14*rest;pose.bodyTilt=-.08*rest
+      pose.tailTyping=hold(.25,.53,.79,.99);pose.tailTip={x:162,y:243}
+      pose.blinkProgress=hold(.36,.48,.52,.64)
+      pose.earTwitch=-3.7*hold(.53,.61,.66,.84)
+      break
+    }
+    case 'sunset': {
+      const down=hold(.29,.41,.65,.83),press=hold(.46,.61,.69,.8)
+      look(.8,.78,hold(.25,.36),down)
+      pose.headYaw-=.62*hold(.02,.13,.22,.36)
+      pose.eyeGazeX-=.78*hold(0,.1,.2,.33)
+      pose.headOffsetY=8*press;pose.bodyShiftX=7*down
+      paw('right',257,204+23*press,hold(.32,.46,.69,.86))
+      break
+    }
+    case 'breeze': {
+      const air=hold(.08,.29)
+      look(-.57,-.34,hold(.09,.24),hold(.12,.3))
+      pose.earTwitch=2.3*air*Math.sin(13*t);pose.headTilt=.12*air
+      pose.tailFlickY=9*air*Math.sin(8*t)
+      break
+    }
+    case 'wind': {
+      const eyes=hold(.17,.29),head=hold(.2,.33),catchHat=hold(.42,.59,.75,.9)
+      look(.94,-.92+1.77*ramp(t,.32,.59),eyes,head)
+      pose.headOffsetY=9*catchHat-7*hold(.22,.35,.39,.53)
+      pose.bodyShiftX=13*catchHat;pose.bodyTilt=.08*catchHat
+      paw('right',247,228-22*hold(.4,.51,.54,.6),catchHat)
+      pose.earFold=.48*hold(.14,.25,.36,.54)
+      pose.tailFlickY=-13*hold(.34,.5,.58,.75)
+      break
+    }
+    case 'uv': {
+      const drag=ramp(t,.26,.55)
+      look(-.86,.65,hold(.04,.16),hold(.07,.19))
+      paw('left',135-35*drag,231,hold(.11,.26,.6,.76))
+      pose.bodyShiftX=-14*hold(.26,.55,.72,.91)
+      pose.headOffsetY=18*hold(.49,.69,.81,.98)
+      pose.blinkProgress=.76*hold(.54,.68,.79,.96)
+      break
+    }
+    case 'hot': {
+      const cup=glass(t),reach=hold(.12,.23,.78,.88)
+      look(-.85,.73,hold(.04,.14),hold(.07,.19))
+      pose.bodyShiftX=-9*hold(.23,.36,.73,.9)
+      pose.headOffsetY=16*cup.lift;pose.blinkProgress=.85*hold(.51,.56,.66,.74)
+      paw('left',cup.x+23-9*cup.lift,cup.y+16,reach)
+      pose.yawnAmount=.27*hold(.54,.57,.66,.69)+.41*hold(.8,.83,.85,.9)
+      break
+    }
+    case 'humid': {
+      const rest=hold(.06,.25,.78,.98),f=fan(t)
+      look(-.57,.4,hold(.03,.14),hold(.06,.18))
+      pose.headOffsetY=22*rest;pose.blinkProgress=.5*rest+.36*f.wave
+      pose.headTilt=-.14*rest+.11*f.wave;pose.earTwitch=2.7*f.wave
+      paw('left',f.x,f.y,hold(.07,.16,.86,.95))
+      break
+    }
+    case 'cold': {
+      const tuck=hold(.29,.48,.75,.95)
+      look(-.78,.36,hold(.03,.1),hold(.06,.16))
+      pose.headOffsetY=7*tuck;pose.earFold=.22*tuck
+      pose.blinkProgress=.77*hold(.37,.44,.53,.64)
+      paw('left',173,207,tuck);paw('right',194,207,hold(.33,.51,.76,.96))
+      break
+    }
+    case 'forecast-cold': {
+      const coat=jacket(t),reach=hold(.1,.24,.62,.82)
+      look(-.93,.34-.38*ramp(t,.25,.53),hold(.04,.14),hold(.07,.18))
+      pose.bodyShiftX=-14*hold(.15,.44,.63,.86);pose.bodyTilt=-.08*reach
+      paw('left',coat.x+28,coat.y+23,reach)
+      pose.headTilt=-.14*hold(.55,.67,.71,.89)
+      break
+    }
+  }
+  return pose
+}
+
+// Fine strokes echo the existing wardrobe. Keep all glows local to the prop.
+function draw(c:Ctx,path:Path2D,fill?:Paint,line?:string,width=1.8) {
+  if(fill){c.fillStyle=fill;c.fill(path)}
+  if(line){c.strokeStyle=line;c.lineWidth=width;c.stroke(path)}
+}
+function shape(c:Ctx,d:string,fill?:Paint,line?:string,width?:number) {
+  draw(c,new Path2D(d),fill,line,width)
+}
+function stroke(c:Ctx,d:string,color:string,width=1.7) {
+  shape(c,d,undefined,color,width)
+}
+function oval(c:Ctx,x:number,y:number,rx:number,ry:number,fill:Paint,line?:string,width?:number) {
+  const p=new Path2D()
+  p.ellipse(x,y,rx,ry,0,0,2*pi)
+  draw(c,p,fill,line,width)
+}
+function grad(c:Ctx,y:number,bottom:number,top:string,end:string) {
+  const g=c.createLinearGradient(0,y,0,bottom)
+  g.addColorStop(0,top);g.addColorStop(1,end)
+  return g
+}
+function halo(c:Ctx,x:number,y:number,r:number,color:string) {
+  const g=c.createRadialGradient(x,y,0,x,y,r)
+  g.addColorStop(0,color);g.addColorStop(1,color.slice(0,7)+'00')
+  oval(c,x,y,r,r,g)
+}
+function star(c:Ctx,x:number,y:number,size:number) {
+  c.save();c.translate(x,y);c.scale(size,size)
+  shape(c,'M0 -10 Q1 -1 8 0 Q1 1 0 10 Q-1 1 -8 0 Q-1 -1 0 -10Z','#fff3b7','#b87c40',1.2)
+  c.restore()
+}
+function cloud(c:Ctx,x:number,y:number) {
+  c.save();c.translate(x,y)
+  shape(c,'M-26 10 C-43 10 -41 -12 -25 -10 C-18 -31 8 -29 14 -14 Q27 -16 29 -5 C44 -3 37 11 28 11Z',grad(c,-22,11,'#fcffff','#adbfcb'),'#728b9c')
+  stroke(c,'M-21 -9 Q-14 -24 1 -18','#ffffff',2.7)
+  c.restore()
+}
+function sunlight(c:Ctx,t:number,front:boolean,passing:boolean) {
+  const slide=ramp(t,.04,.38), cover=ramp(t,.19,.64)
+  const cx=76+13*slide,edge=passing?185-142*cover:cx+45
+  if(!front){
+    halo(c,87,89,68,'#ffce67b5')
+    oval(c,87,89,17,17,grad(c,71,107,'#fff0ac','#ffbe51'),'#cd8942')
+    for(let j=0;j<8;j++){
+      c.save();c.translate(87,89);c.rotate(j*pi/4+.23*slide)
+      stroke(c,'M0 -23 V-29','#e3a34f',2.6);c.restore()
+    }
+    if(passing)cloud(c,185-97*cover,95)
+    c.save();c.globalAlpha*=1-cover
+    shape(c,'M72 112 L98 115 L163 247 L76 247Z',grad(c,113,247,'#ffe58d11','#ffd37a54'))
+    const clip=new Path2D();clip.rect(0,215,edge,75);c.clip(clip)
+    oval(c,cx,247,49,12,'#fab35169');oval(c,cx,245,44,9,'#ffe4a8','#f3c37b',1.2)
+    stroke(c,`M${cx-32} 244 q15 -5 36 -4`,'#fffbee',2.3)
+    c.restore()
+    if(passing)oval(c,112,249,61*cover,9,'#4a70942e')
+  }else{
+    c.save();c.globalAlpha*=1-cover
+    for(let j=0;j<3;j++)oval(c,66+j*14+3*Math.sin(7*t+j),218-j*9-15*t,1.8,1.8,'#ebac54')
+    const tap=passing?0:pulse(t,.31,.35,.38,.48)
+    if(tap)star(c,111,232-6*tap,.91*tap)
+    c.restore()
+  }
+}
+function night(c:Ctx,t:number) {
+  halo(c,178,66,84,'#49588570');halo(c,177,53,40,'#5361a49e')
+  shape(c,'M181 35 C157 38 158 69 181 69 Q193 69 198 57 C180 66 170 45 181 35Z','#fff0bf','#6e6686')
+  const drift=ramp(t,0,.79)
+  for(const side of [-1,1]){
+    const x=177+82*side+13*drift,y=71+side*7-11*drift
+    const shine=side<0?pulse(t,.04,.17,.24,.38):pulse(t,.39,.49,.57,.73)
+    halo(c,x,y,22,'#667cba85')
+    star(c,x,y,.85+.52*shine)
+  }
+}
+function windowSeat(c:Ctx,t:number) {
+  const frame=new Path2D('M48 205 V125 A44 44 0 0 1 136 125 V205Z')
+  draw(c,frame,grad(c,83,205,'#95aaba','#e9f3f5'),'#607b8c',3)
+  c.save();c.clip(frame)
+  cloud(c,89-13*t,135)
+  shape(c,'M46 184 L67 163 L91 179 L120 156 L139 177 V206 H46Z','#94afb7')
+  shape(c,'M46 186 Q83 173 108 189 L137 175 V206 H46Z','#718f9c')
+  c.restore()
+  stroke(c,'M93 83 V204 M49 151 H136','#698498',4)
+  stroke(c,'M42 206 H141','#577482',10)
+  stroke(c,'M43 204 H140','#e7d3bd',5)
+}
+function evening(c:Ctx,t:number) {
+  const set=ramp(t,.12,.7)
+  const sky=new Path2D('M43 184 V126 A58 58 0 0 1 159 126 V184 Q101 197 43 184Z')
+  draw(c,sky,grad(c,69,181,'#ac8cb6','#ffd096'))
+  c.save();c.clip(sky)
+  c.save();c.globalAlpha*=set;draw(c,sky,grad(c,69,181,'#465182','#ba93b9'))
+  if(set>.3)star(c,101,100,.65*set)
+  c.restore()
+  const y=110+73*set
+  halo(c,93,y,38,'#ffb346c7')
+  oval(c,93,y,16,16,'#ffe6a1')
+  shape(c,'M41 160 L61 147 L94 160 L121 136 L167 160 V197 H41Z','#8e7493')
+  shape(c,'M41 163 H160 V196 H41Z',grad(c,163,195,'#786b93','#546683'))
+  c.globalAlpha*=1-set
+  stroke(c,'M76 168 H109 M84 174 H113 M74 181 H100','#ffcd8f',2.6)
+  c.restore()
+}
+
+function hat(c:Ctx,x:number,y:number,angle:number,fold:number) {
+  c.save();c.translate(x,y);c.rotate(angle)
+  const brim=42-10*fold
+  oval(c,0,0,brim,8,'#e6bc76','#835d43')
+  stroke(c,`M${-brim+3} 0 Q0 10 ${brim-3} 0`,'#f8dc98',1.4)
+  c.scale(1-.14*fold,1-.76*fold)
+  shape(c,'M-26 -2 Q-23 -27 -5 -27 Q21 -30 27 -4 Q0 5 -26 -2Z',grad(c,-28,-2,'#ffe4af','#edbf76'),'#835d43')
+  shape(c,'M-24 -10 Q-3 -5 24 -13 L26 -6 Q-3 2 -26 -4Z','#c77162','#984940',1.1)
+  stroke(c,'M-15 -17 Q-10 -24 0 -23','#fff1c9',2.3)
+  c.restore()
+}
+function scarf(c:Ctx,t:number,id:'cold'|'wind'|'breeze') {
+  const wind=id!=='cold'
+  const pose=weatherFairPose(id,t)!
+  const tight=wind?0:pulse(t,.27,.5,.75,.94)
+  const x=184+pose.bodyShiftX+pose.bodyTilt*36+pose.headYaw*7.5
+  const y=126+pose.headOffsetY+pose.headPitch*4.8+39-4*tight
+  c.save();c.translate(x,y)
+  const wave=wind?Math.sin(22*t):0, air=id==='wind'?pulse(t,.05,.2,.52,.9):0
+  c.save();c.translate(17,5);c.rotate(wind?-1-.46*air+.09*wave:.04+.33*tight)
+  const len=wind?42+19*air:32-7*tight, bow=wind?6*Math.sin(22*t-1):4
+  shape(c,`M-7 0 Q${bow-7} 17 ${wave*6-6} ${len} L${wave*6+10} ${len} Q${bow+9} 19 9 0Z`,'#6194ad','#375f71')
+  for(let n=0;n<4;n++){
+    const fx=wave*6-5+n*4.5
+    stroke(c,`M${fx} ${len+1} l${wave*3} 4`,'#375f71',2)
+  }
+  stroke(c,`M${wave*6-5} ${len-6} h14`,'#a9dfdf',2.7)
+  c.restore()
+  c.scale(1-.09*tight,1+.17*tight)
+  shape(c,'M-38 -6 Q-2 7 37 -8 Q41 -3 39 6 Q3 23 -37 9 Q-41 4 -38 -6Z',grad(c,-7,15,'#a4d3d4','#619aad'),'#375f71')
+  stroke(c,'M-34 1 Q-8 10 20 3','#d0f2e8',2)
+  oval(c,20,6,7,6,'#76aab8','#375f71')
+  c.restore()
+}
+function windy(c:Ctx,t:number,front:boolean,id:'wind'|'breeze') {
+  if(!front){
+    for(let i=0;i<3;i++){
+      const u=(t*1.45+i*.36)%1
+      c.save();c.translate(25+233*u,105+28*i-11*u)
+      c.globalAlpha*=.82*Math.sin(u*pi)
+      stroke(c,'M0 6 Q23 -3 53 1 C77 4 71 -16 59 -8','#76a9b5',2.8)
+      stroke(c,'M16 11 L43 8','#accdd0',2)
+      c.restore()
+    }
+    if(id==='wind')oval(c,273,246,40,7,'#6c606633')
+  }else scarf(c,t,id)
+  // Switch behind the rig in flight, above the ear. The paw lands over the brim.
+  if(id==='wind'&&front===(t<.31)){
+    const h=gust(t)
+    hat(c,h.x,h.y,h.angle,0)
+  }
+}
+function chill(c:Ctx,t:number) {
+  scarf(c,t,'cold')
+  for(const start of [.14,.23]){
+    const u=ramp(t,start,start+.4)
+    if(u<=0||u>=1)continue
+    c.save();c.translate(159-64*u,151-28*u)
+    c.globalAlpha*=.86*Math.sin(pi*u)
+    c.scale(.23+.67*u,.23+.67*u)
+    shape(c,'M17 6 Q26 -2 14 -5 Q9 -18 -3 -11 Q-20 -17 -19 -4 Q-30 10 -12 12 Q-4 19 6 11Z','#e8f8ff','#9dbdd0')
+    stroke(c,'M-15 -2 Q-17 -8 -9 -7','#fff',2.4);c.restore()
+  }
+}
+function forecast(c:Ctx,t:number) {
+  stroke(c,'M51 251 V114 Q51 102 63 102 H108 Q119 102 119 114 V251','#77645c',8)
+  shape(c,'M52 251 V114 Q52 104 62 104 H108 Q118 104 118 114 V251Z',grad(c,104,251,'#e9cba5','#c09778'))
+  shape(c,'M60 117 H109 V237 H60Z','#d5b28e','#b38a6a')
+  oval(c,105,180,5,5,'#ffdf8c','#8e6849')
+  stroke(c,'M84 143 V161 Q84 165 90 162','#635a58',4)
+  const coat=jacket(t)
+  c.save();c.translate(coat.x,coat.y)
+  c.rotate(.09*Math.sin(pi*ramp(t,.23,.53))-.05*Math.sin(2*pi*ramp(t,.54,.74)))
+  stroke(c,'M0 10 C-11 6 -3 -6 0 -4 Q5 -4 4 2','#545779',2.4)
+  shape(c,'M-12 9 L-24 15 L-33 43 L-20 49 L-15 31 L-17 64 Q0 69 18 64 L15 31 L21 47 L34 42 L23 15 L12 9Z',grad(c,8,68,'#95bfbb','#518b88'),'#395d60',2.1)
+  shape(c,'M-13 9 Q-15 -2 0 3 Q16 0 12 9 L1 23Z','#ede5cf','#395d60')
+  stroke(c,'M1 23 V65 M-13 43 L-6 49 M7 49 L13 43','#395d60',1.6)
+  for(const y of [29,39,49])oval(c,-3,y,1.8,1.8,'#ffebaf')
+  c.restore()
+}
+
+function water(c:Ctx,t:number,front:boolean) {
+  const cup=glass(t)
+  if(!front){
+    oval(c,98,246,55,13,'#5a91994f')
+    stroke(c,'M61 245 Q80 252 113 249','#84b3ad',2.6)
+    oval(c,130-29*cup.push,246,23,5,'#33596842')
+    for(let j=0;j<2;j++){
+      c.save();c.translate(77+j*17,144-9*Math.sin(6*t+j))
+      stroke(c,'M0 0 C-14 14 9 18 -2 33','#e99256',3)
+      c.restore()
+    }
+    return
+  }
+  c.save();c.translate(cup.x,cup.y);c.rotate(-.13*cup.lift)
+  shape(c,'M16 7 Q33 2 30 15 Q29 23 17 23 V18 Q25 18 25 13 Q25 9 17 12Z','#ebfaf4','#517579')
+  shape(c,'M-19 0 L-15 27 Q0 34 15 27 L19 0Z',grad(c,0,30,'#f6fff9','#b4dcd7'),'#517579')
+  const level=8+9*cup.drank
+  shape(c,`M-14 ${level} Q0 ${level+5} 14 ${level} L12 24 Q0 29 -12 24Z`,'#75bbcd')
+  oval(c,0,level,14,2.8,'#96daea')
+  oval(c,0,0,19,4,'#bededc','#517579')
+  stroke(c,'M-13 6 L-11 19 M-8 3 L4 3','#fffff5',2.4)
+  c.restore()
+}
+function mat(c:Ctx) {
+    oval(c,170,251,91,15,'#579e985e')
+    oval(c,170,246,92,16,grad(c,230,262,'#c4f4eb','#74bcb0'),'#4f8f86',2.1)
+    stroke(c,'M86 247 C102 264 237 263 253 247','#e7ffeb',2.1)
+    stroke(c,'M102 242 L119 244 M115 248 L129 250 M218 247 L236 244','#5da99c')
+}
+function summer(c:Ctx,t:number,front:boolean) {
+  if(!front)return mat(c)
+  const f=fan(t)
+  c.save();c.translate(f.x,f.y);c.rotate(f.angle)
+  stroke(c,'M0 4 V-34','#815e3e',6);stroke(c,'M0 4 V-34','#c49860',3)
+  shape(c,'M0 -18 C-20 -23 -32 -50 -19 -65 Q0 -81 19 -65 C32 -50 20 -23 0 -18Z',grad(c,-72,-18,'#ffefb8','#dcb377'),'#926f46')
+  for(let j=-2;j<=2;j++)stroke(c,`M0 -21 Q${j*8} -39 ${j*8} ${-70+Math.abs(j)*3}`,'#af8956',1.2)
+  stroke(c,'M-21 -48 Q-1 -57 21 -48 M-18 -38 Q0 -45 18 -38','#fff0c3',1.4)
+  stroke(c,'M-4 -17 H4 M-3 -13 H3','#4d958a',2.8)
+  c.restore()
+  if(f.wave>0){
+    c.save();c.globalAlpha*=f.wave
+    stroke(c,'M112 136 Q123 140 128 154 M115 124 Q127 126 134 140','#81bfc3',2.6)
+    c.restore()
+  }
+}
+
+/** Call back and front with a normal source-over context, separated by the existing Kuro render. */
+export function drawWeatherFair(ctx:Ctx,id:string,t:number,w:number,h:number,layer:'back'|'front',intensity?:string):boolean {
+  id=fairWeatherVariant(id,intensity)
+  if(!fairIds.has(id))return false
+  const alpha=pulse(t,0,.095,.87,1)
+  if(!alpha)return true
+  const front=layer==='front'
+  ctx.save()
+  ctx.scale(w/360,h/320)
+  ctx.globalAlpha*=alpha
+  ctx.lineCap='round';ctx.lineJoin='round'
+  if(!front&&intensity==='light'&&(id==='sunny'||id==='clear-night')){
+    ctx.save();ctx.translate(84+22*t,113);ctx.scale(.65,.65);cloud(ctx,0,0);ctx.restore()
+  }
+  switch(id){
+    case 'sunny':
+    case 'passing-cloud': sunlight(ctx,t,front,id==='passing-cloud');break
+    case 'clear-night': if(!front)night(ctx,t);break
+    case 'overcast': if(!front)windowSeat(ctx,t);break
+    case 'sunset':
+      if(!front){
+        evening(ctx,t)
+        oval(ctx,265,246,45,7,'#74638840')
+        hat(ctx,264,237,-.045,ramp(t,.46,.61))
+      }
+      break
+    case 'breeze':
+    case 'wind': windy(ctx,t,front,id);break
+    case 'uv':
+      if(!front){
+        shape(ctx,'M60 130 L78 102 L143 102 L126 130Z','#8fc8b5','#4d817c')
+        stroke(ctx,'M75 126 V243','#548982',4)
+        shape(ctx,'M61 131 L126 131 L179 243 L57 243Z',grad(ctx,131,242,'#79b6af12','#559b936e'))
+        oval(ctx,274,103,16,16,'#ffd585','#cb9457')
+        ctx.translate(-35*ramp(t,.26,.55),0);mat(ctx)
+      }
+      break
+    case 'hot': water(ctx,t,front);break
+    case 'humid': summer(ctx,t,front);break
+    case 'cold': if(front)chill(ctx,t);break
+    case 'forecast-cold': if(!front)forecast(ctx,t);break
+  }
+  ctx.restore()
+  return true
+}

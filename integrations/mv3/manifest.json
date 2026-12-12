@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Personal Pet · 本页信号验证（仅徽标）",
+  "description": "仅在两个示例站点点击扩展图标后启用。只更新标签页徽标，不连接桌面端。",
+  "version": "0.1.0",
+  "incognito": "not_allowed",
+  "action": { "default_title": "本页开启或停止信号验证" },
+  "background": { "service_worker": "worker.mjs", "type": "module" },
+  "content_scripts": [
+    {
+      "matches": ["https://example.com/*", "https://example.org/*"],
+      "all_frames": false,
+      "run_at": "document_idle",
+      "js": ["page.js"]
+    }
+  ]
+}

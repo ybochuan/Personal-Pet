@@ -1,0 +1,10 @@
+{"v":2,"source":"lanrag","event":"answer.ready"}
+{"v":2,"source":"lanrag","event":"attention.required"}
+{"v":2,"source":"codex","event":"task.finished"}
+{"v":2,"source":"codex","event":"task.failed"}
+{"v":2,"source":"codex","event":"attention.required"}
+{"v":2,"source":"vscode","event":"task.finished"}
+{"v":2,"source":"vscode","event":"task.failed"}
+{"v":2,"source":"vscode","event":"attention.required"}
+{"v":2,"source":"script","event":"task.finished"}
+{"v":2,"source":"script","event":"task.failed"}

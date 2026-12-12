@@ -1,0 +1,807 @@
+<script setup lang="ts">
+import {computed,onMounted,onUnmounted,ref,shallowRef,watch} from 'vue'
+import {invoke,isTauri} from '@tauri-apps/api/core'
+import {getCurrentWindow} from '@tauri-apps/api/window'
+import {focusCue,type FocusCue} from './focus-cues'
+import {practiceKey,type PracticeKey} from './practice-key'
+import {foregroundScene,contextInterval,pendingForegroundFresh} from './foreground-scene'
+import {createAmbientContextCue} from './ambient-context-cue'
+import {usePetLayout} from './use-pet-layout'
+import {canRotate,nextCue,petScale,effectiveInput} from './companion-layout'
+import {listen,type UnlistenFn} from '@tauri-apps/api/event'
+import {PawPrint,ArrowUpRight,MoonStar,VolumeX,Leaf,Globe,MousePointer2,Copy,ClipboardPaste,FileText,CheckCheck,TerminalSquare,RotateCcw,Settings2,X,GripHorizontal,Minus,Plus,Play,Pause,Check,ShieldCheck,Search,Download,Pencil,Save,Brain,LoaderCircle,TriangleAlert,Monitor} from 'lucide-vue-next'
+import {events,eyePose,pointerInterval,stateAt,assessCatPulse,catPoseOr,type CatPointerSample,type Pose} from './runtime'
+import {readPets,portrait,type LoadedPet} from './packs'
+import KuroCanvas from './KuroCanvas.vue'
+import RolePackPicker from './RolePackPicker.vue'
+import TodayLocalPanel from './TodayLocalPanel.vue'
+import {useLiveWeather} from './use-live-weather'
+import {mousePropMs} from './ambient-pet-props'
+import {mouseBeat,type MouseBeat} from './mouse-choreography'
+import {useWeatherTheatre} from './use-weather-theatre'
+import {APP_PORTAL,decodeForegroundIcon} from './app-portal'
+import {receiveSkin,type SkinChoice} from './role-pack'
+import LocalReadPanel from './LocalReadPanel.vue'
+import {kuroStories,storyGroups,type KuroStory,type StoryChoice} from './kuro-stories'
+import {theatreCues,expressionIds,demoEventPlans,demoGroups,demoLabels,demoLines,type LocalDemoEvent,type DemoEventId,type TheatreCue} from './kuro-motion'
+import {makeEvent} from '../integrations/mv3/event-v1.mjs'
+
+const native=isTauri()
+const liveWeather=useLiveWeather()
+const weatherLayer=computed(()=>liveWeather.decision.value.layer)
+const panel=ref(!native||getCurrentWindow().label==='settings'), hidden=ref(document.hidden), idleSupported=ref(false)
+const pets=ref<LoadedPet[]>([]), selected=ref(''), error=ref('')
+const quiet=ref(false),eco=ref(false)
+try {
+  const prefs=JSON.parse(localStorage.getItem('lancompanion-v1')||'{}')
+  quiet.value=prefs.quiet===true; eco.value=prefs.eco===true; selected.value=prefs.role
+} catch { /* Private/offline contexts may disable persistence. */ }
+watch([selected,quiet,eco],()=>{
+  try {localStorage.setItem('lancompanion-v1',JSON.stringify({role:selected.value,quiet:quiet.value,eco:eco.value}))} catch {}
+})
+const pet=computed(()=>pets.value.find(p=>p.id===selected.value)??pets.value[0])
+const kuroSkin=shallowRef<SkinChoice>('black')
+const portalIcon=shallowRef<HTMLCanvasElement|null|undefined>(undefined)
+let taskStorage:Pick<Storage,'getItem'|'setItem'>|undefined
+try{taskStorage=window.localStorage}catch{/* In-memory tasks if storage is unavailable. */}
+function playPortalPreview(){
+  if(quiet.value||hidden.value)return
+  clearScene();lastInput=performance.now()
+  portalIcon.value=null;eventCue.value=APP_PORTAL.id;cueRun.value++
+  act(APP_PORTAL.pose,APP_PORTAL.ms)
+}
+const target=ref<HTMLButtonElement>()
+const {scale,offset,dragging,menu,begin,travel,end,resetPosition,ignoreClick}=usePetLayout(native,panel.value,target,error)
+const autoplay=ref(false),autoRunning=ref(false),partnerBusy=ref(false)
+const keyboard=ref(false),keyPulse=ref(false),nativeKeySerial=ref(0)
+const practiceTap=shallowRef<PracticeKey>()
+const keyboardPending=ref(false),keyboardWarning=ref('')
+const pointer=shallowRef<MouseBeat>()
+let mouseTimer:ReturnType<typeof setTimeout>|undefined
+function clearMouse(){
+ if(mouseTimer!==undefined)clearTimeout(mouseTimer)
+ mouseTimer=undefined
+ pointer.value=undefined
+}
+function hideMouseWhenIdle(){
+ mouseTimer=undefined
+ const p=pointer.value
+ if(!p||p.buttons)return
+ const remaining=p.at+mousePropMs-performance.now()
+ if(remaining>0)mouseTimer=setTimeout(hideMouseWhenIdle,remaining)
+ else clearMouse()
+}
+function noteMouse(e:PointerEvent){
+ if(e.pointerType!=='mouse'||hidden.value||quiet.value||dragging.value||!target.value)return
+ const prev=pointer.value
+ const releasing=e.type==='pointerup'
+ if(releasing&&!prev)return
+ if(!releasing&&e.target instanceof Element){
+   if(panel.value&&!e.target.closest('.stage')||e.target.closest('.tools,[data-pet-menu]'))return
+ }
+ const now=performance.now()
+ const buttons=e.buttons&3
+ if(prev&&prev.buttons===buttons&&e.type==='pointermove'&&now-prev.at<(eco.value?48:15))return
+ const b=target.value.getBoundingClientRect()
+ const x=Number.isFinite(e.clientX)?2*(e.clientX-b.x)/Math.max(1,b.width)-1:0
+ const y=Number.isFinite(e.clientY)?2*(e.clientY-b.y)/Math.max(1,b.height)-1:0
+ pointer.value=mouseBeat(prev,x,y,buttons,now)
+ if(!buttons&&mouseTimer===undefined)mouseTimer=setTimeout(hideMouseWhenIdle,mousePropMs)
+}
+function leaveWindow(e:PointerEvent){
+ if(e.pointerType==='mouse'&&!e.relatedTarget&&pointer.value?.buttons)clearMouse()
+}
+watch([hidden,quiet,dragging],([h,q,d])=>{if(h||q||d)clearMouse()})
+let keyPollTimer=0,keyPollEpoch=0,lastPulse=-Infinity,lastShortcut=-Infinity,lastNativeIdle:number|null=null
+const ambientContext=createAmbientContextCue()
+let ambientPollAt=0
+const room=native?new BroadcastChannel('lancompanion-ui-v11'):null
+let receiving=false,rotateTimer=0,showIndex=-1
+function send(type:string,value?:unknown){
+ if(!receiving)room?.postMessage({type,value})
+}
+function preferences(){
+ send('prefs',{scale:scale.value,quiet:quiet.value,eco:eco.value,skin:kuroSkin.value,auto:autoplay.value,keyboard:keyboard.value})
+}
+function resize(n:number){scale.value=petScale(n)}
+function toggleAuto(){menu.value=false;autoplay.value=!autoplay.value}
+function rightClick(){if(!panel.value)menu.value=!menu.value}
+function clickPet(e:MouseEvent){
+ if(ignoreClick(e))return
+ tap()
+}
+const pose=ref<Pose>('idle'), demo=ref(false), gaze=ref({x:0,y:0})
+const line=ref(''), suggest=ref(false), draft=ref(''), active=ref('')
+const labels={idle:'陪伴中',drowsy:'打瞌睡',sleep:'呼呼大睡',wake:'睡醒啦',notice:'好奇',recoil:'躲一下',focus:'专注中',pet:'开心贴贴',hunt:'捕猎预备',pounce:'小爪出击',type:'敲敲键盘',stretch:'伸个懒腰',wink:'眨一下眼',groom:'洗洗脸'}
+const theatre=ref<TheatreCue>();
+const expressions=theatreCues.filter(q=>expressionIds.some(id=>id===q.id));const stagedActions=theatreCues.filter(q=>!expressionIds.some(id=>id===q.id))
+const cueRun=ref(0);const eventCue=ref<DemoEventId>()
+const story=ref<KuroStory>();const storyBeat=ref("");const storyQuestion=ref(false);const storyReply=ref("");let storyTimer=0
+const quietPoses:Pose[]=['wink','groom','stretch']
+const icons=[Globe,MousePointer2,Copy,ClipboardPaste,FileText,CheckCheck,TerminalSquare]
+const localIcons={search:Search,download:Download,typing:Pencil,save:Save,thinking:Brain,'app-switch':Monitor,'task.running':LoaderCircle,'task.failed':TriangleAlert}
+function demoLabel(id:DemoEventId){if(id==="click")return "点击链接";return events.find(e=>e.event===id)?.label??demoLabels[id as LocalDemoEvent]}
+function demoIcon(id:DemoEventId){const i=events.findIndex(e=>e.event===id);return i>=0?icons[i]:localIcons[id as LocalDemoEvent]}
+function chooseDemo(id:DemoEventId){
+ if(panel.value)send('scene',id)
+ const old=events.find(e=>e.event===id);if(old){simulate(old);return}
+ clearScene();lastInput=performance.now()
+ if(quiet.value){update();return}
+ active.value=id;eventCue.value=id;cueRun.value++
+ line.value=demoLines[id as LocalDemoEvent]
+ const plan=demoEventPlans[id];act(plan.pose,plan.ms)
+}
+const weatherFullScreen=ref(!!document.fullscreenElement)
+const updateWeatherFullScreen=()=>{weatherFullScreen.value=!!document.fullscreenElement}
+const weatherStage=useWeatherTheatre(
+ liveWeather,
+ computed(()=>quiet.value||hidden.value||weatherFullScreen.value||pet.value?.id!=='inkcat'),
+ computed(()=>!!theatre.value||!!eventCue.value||demo.value||dragging.value||menu.value||partnerBusy.value||pose.value==='sleep'||pose.value==='type'),
+ !native||!panel.value,
+)
+function playWeather(code:number|string,night:boolean){
+ if(quiet.value||hidden.value||pet.value?.id!=='inkcat')return
+ clearScene();lastInput=performance.now();act('idle',1)
+ weatherStage.playCode(code,night)
+}
+const sprite=computed(()=>portrait(pet.value,pose.value,gaze.value.x,gaze.value.y))
+const desktopText=computed(()=>native?(idleSupported.value?'系统空闲计时':'窗口内计时'):'仅本页计时')
+const bubble=computed(()=>{
+  if (quiet.value || pose.value==='sleep'||autoRunning.value||menu.value) return ''
+  if(weatherStage.performance.value)return weatherStage.performance.value.label
+  if(line.value)return line.value
+  if(pose.value==='wake')return '回来啦！'
+  if(pose.value==='drowsy')return '眼皮有点重了……'
+  if(pose.value==='recoil')return '哎呀，太近啦。'
+  if(pose.value==='notice')return '我在看你呢。'
+  return ''
+})
+let haveSample=false
+let lastInput=performance.now(),demoStart=0,expires=0,lastSample=-Infinity
+let tick=0,networkPoll=0,epoch=0,gesture:Pose='idle',near=false
+let ambientDue=performance.now()+18000, ambientIndex=0, lastHunt=-Infinity
+let pointerHistory:CatPointerSample[]=[]
+let unlisten:UnlistenFn|undefined
+function neutral() {gaze.value={x:0,y:0};near=false;pointerHistory=[]}
+function clearScene(){ contextPlaying.value=false;keyPulse.value=false;practiceTap.value=undefined;autoRunning.value=false;theatre.value=undefined;eventCue.value=undefined;portalIcon.value=undefined;clearTimeout(storyTimer);story.value=undefined;storyBeat.value="";storyQuestion.value=false;storyReply.value="";
+  line.value='';suggest.value=false;draft.value='';active.value=''
+  gesture='idle';expires=0;demo.value=false;ambientDue=performance.now()+18000;neutral()
+}
+function update(){
+  if(hidden.value)return
+  clearTimeout(tick)
+  const t=performance.now()
+  if(demo.value&&t-demoStart>=7000) {clearScene();lastInput=t}
+  if(expires && t>=expires) {
+    expires=0;gesture='idle';line.value='';contextPlaying.value=false;keyPulse.value=false;practiceTap.value=undefined;autoRunning.value=false;theatre.value=undefined;eventCue.value=undefined;portalIcon.value=undefined;neutral()
+    if(!suggest.value&&!draft.value)active.value=''
+  }
+  const idle=t-lastInput
+  const ambient=!autoplay.value&&!story.value&&!demo.value&&!quiet.value&&!eco.value&&!active.value&&!near&&gesture==='idle'&&idle<180000&&!!pet.value?.actions.groom
+  if(ambient && t>=ambientDue) {
+    gesture=quietPoses[ambientIndex++%quietPoses.length]
+    expires=t+1100;ambientDue=t+24000
+  }
+  pose.value=stateAt(idle,demo.value?t-demoStart:null,gesture)
+  if (pose.value==='drowsy'||pose.value==='sleep'){neutral();draft.value='';suggest.value=false;active.value=''}
+  const next=demo.value?demoStart+([2000,5000,7000].find(n=>t-demoStart<n)??7000)
+    :expires||Math.min(lastInput+(idle<180000?180000:idle<480000?480000:86400000),ambient?ambientDue:Infinity)
+  if (pose.value!=='sleep'||demo.value)tick=window.setTimeout(update,Math.max(1,next-t+1))
+}
+function act(action:Pose,ms:number){
+  gesture=action;expires=performance.now()+ms;update()
+}
+function activity(){
+  if(hidden.value||demo.value)return
+  haveSample=true
+  const waking=['drowsy','sleep'].includes(pose.value)
+  lastInput=performance.now()
+  if(waking)act('wake',1400)
+}
+function quick(){
+  const stop=demo.value
+  if(panel.value)send('demo',!stop)
+  clearScene();lastInput=performance.now()
+  if(!stop){demoStart=lastInput;demo.value=true}
+  update()
+}
+function tap(){
+  const sleeping=['sleep','drowsy','wake'].includes(pose.value)
+  const hunting=pose.value==='hunt'
+  clearScene();lastInput=performance.now()
+  act(sleeping?'wake':quiet.value?'idle':hunting?catPoseOr(pet.value?.actions,'pounce','notice'):catPoseOr(pet.value?.actions,'pet','notice'),1450)
+}
+function demonstrate(cue:TheatreCue,automatic=false){
+  if(quiet.value||hidden.value)return
+  if(!automatic){clearScene();lastInput=performance.now()}
+  autoRunning.value=automatic
+  theatre.value=cue;cueRun.value++
+  showIndex=theatreCues.findIndex(q=>q.id===cue.id)
+  if(automatic||panel.value)send(automatic?'automatic':'cue',cue.id)
+  const action=cue.id==='doze'?'notice':catPoseOr(pet.value?.actions,cue.id as Pose,'notice')
+  act(action,cue.ms)
+}
+function switchPet(id:string){clearScene();selected.value=id;lastInput=performance.now();update()}
+function toggleQuiet(){quiet.value=!quiet.value;clearScene();lastInput=performance.now();update()}
+function move(e:PointerEvent){
+  noteMouse(e)
+  activity()
+  const t=performance.now()
+  const blocked=dragging.value||menu.value||hidden.value||quiet.value||demo.value||!!theatre.value||!!story.value||!!active.value||['wake','sleep','pet','hunt','pounce','type','stretch','wink','groom'].includes(pose.value)||!target.value
+  if(e.pointerType==='touch'||t-lastSample<pointerInterval(near,eco.value,blocked))return
+  lastSample=t
+  const r=target.value!.getBoundingClientRect()
+  const p=eyePose(e.clientX-r.x-r.width/2,e.clientY-r.y-r.height/2,r.width*.87)
+  near=p.action!=='idle'
+  if (!near){pointerHistory=[];return}
+  gaze.value={x:p.x,y:p.y}
+  if(!eco.value&&pet.value?.actions.hunt){
+    pointerHistory.push({x:e.clientX,y:e.clientY,t})
+    if(pointerHistory.length>3)pointerHistory.shift()
+    if(pointerHistory.length===3&&t-lastHunt>=4600&&assessCatPulse(pointerHistory[0],pointerHistory[1],pointerHistory[2],Math.hypot(e.clientX-r.x-r.width/2,e.clientY-r.y-r.height/2))){
+      lastHunt=t;pointerHistory=[];act('hunt',2100);return
+    }
+  }
+  act(p.action,p.action==='recoil'?650:1200)
+}
+function simulate(row:typeof events[number]){
+  const frame=makeEvent(row.source,row.event,row.category,row.event==='task.finished'?'success':undefined)
+  clearScene();lastInput=performance.now()
+  if(quiet.value){update();return}
+  active.value=frame.event
+  if(frame.event!=='click')line.value=pet.value.say[frame.event]?.[0]??row.line
+  suggest.value=frame.event==='paste'
+  eventCue.value=row.event; cueRun.value++
+  const plan=demoEventPlans[row.event]; act(plan.pose,plan.ms)
+}
+function playStory(item:KuroStory){
+ if(quiet.value)return
+ clearScene();lastInput=performance.now();story.value=item
+ const pace=window.matchMedia('(prefers-reduced-motion: reduce)').matches?.58:1
+ const step=(i:number)=>{
+  if(story.value?.id!==item.id||quiet.value||hidden.value)return
+  const row=item.steps[i]
+  if(!row){storyQuestion.value=true;storyBeat.value='等你回答';line.value='';eventCue.value=undefined;portalIcon.value=undefined;act('idle',1);return}
+  eventCue.value=row.cue;cueRun.value++;storyBeat.value=row.caption
+  const duration=Math.round(row.ms*pace)
+  act(demoEventPlans[row.cue].pose,duration+280)
+  storyTimer=window.setTimeout(()=>step(i+1),duration)
+ }
+ step(0)
+}
+function replyStory(choice:StoryChoice){
+ if(!storyQuestion.value)return
+ const reply=choice.reply;clearScene();lastInput=performance.now()
+ if(choice.id==='quiet'){storyReply.value=reply;update();return}
+ const soft=['relax','break','verify','later'].includes(choice.id)
+ const face=expressions.find(x=>x.id===(soft?'slowBlink':'curious'))!
+ theatre.value=face;cueRun.value++;act('notice',face.ms)
+ storyTimer=window.setTimeout(()=>{if(!quiet.value&&!hidden.value)storyReply.value=reply},soft?550:710)
+}
+function onLocalReading(cue:DemoEventId){clearScene();lastInput=performance.now();eventCue.value=cue;cueRun.value++;act(demoEventPlans[cue].pose,2000)}
+function prepare(kind:string){
+  eventCue.value=undefined
+  draft.value=kind==='要点'?'请把以下材料整理成三个要点，并标出对应依据。':'请列出材料里的待办、负责人和截止时间，缺失项标为待确认。'
+  line.value='草稿好了，等你决定怎么用。';suggest.value=false;act('focus',2800)
+}
+async function nativeCommand(action:string) {
+  menu.value=false
+  try {await invoke('window_control',{action})}catch {error.value='窗口操作未完成，请从托盘恢复。'}
+}
+async function setPanel(open:boolean){
+  if(!native)return
+  if(!open)send('busy',false)
+  await nativeCommand(open?'open':'close')
+}
+function dismiss(e:PointerEvent){
+ if(menu.value&&!(e.target as Element).closest('[data-pet-menu]'))menu.value=false
+}
+function escape(e:KeyboardEvent){
+ if(!(menu.value||native&&panel.value)||editableTarget(e)||e.code!=='Escape')return
+ if(menu.value)menu.value=false
+ else if(native&&panel.value)void setPanel(false)
+}
+function editableTarget(e:KeyboardEvent){
+  return e.composedPath().some(node=>node instanceof Element&&!!node.closest('input,select,textarea,[contenteditable],[role="textbox"],[role="searchbox"],[data-private]'))
+}
+function cueBusy(){
+  return !!(demo.value||menu.value||dragging.value||active.value||story.value||partnerBusy.value
+    ||theatre.value&&!autoRunning.value||eventCue.value&&!keyPulse.value&&!contextPlaying.value)
+}
+function playKeyCue(cue:FocusCue, fromNative=false) {
+  if(!keyboard.value||quiet.value||hidden.value||cueBusy())return
+  stopAutomatic()
+  if(contextPlaying.value)clearScene()
+  if(!keyPulse.value)neutral()
+  lastInput=performance.now();keyPulse.value=true
+  practiceTap.value=undefined
+  if(cue==='typing')nativeKeySerial.value=(nativeKeySerial.value+1)%1024
+  if(fromNative&&cue==='copy')line.value='按下了复制快捷键。'
+  if(fromNative&&cue==='paste')line.value='按下了粘贴快捷键。'
+  if(eventCue.value!==cue||!fromNative)cueRun.value++
+  eventCue.value=cue
+  act(demoEventPlans[cue].pose,cue==='typing'?780:demoEventPlans[cue].ms)
+}
+async function toggleKeyboard(){
+  if(!native){keyboard.value=!keyboard.value;return}
+  if(!panel.value||keyboardPending.value)return
+  keyboardPending.value=true;keyboardWarning.value=''
+  const wanted=!keyboard.value
+  try{
+    keyboard.value=await invoke<boolean>('keyboard_activity_set',{enabled:wanted})===true
+    if(wanted&&!keyboard.value)keyboardWarning.value='无法启用全局按键互动，请保持 Personal Pet 可见后重试。'
+  }catch{keyboard.value=false;keyboardWarning.value='无法更新按键互动。'}
+  finally{keyboardPending.value=false}
+}
+async function globalKeyboardPoll(id:number){
+  if(id!==keyPollEpoch||!native||panel.value||hidden.value||quiet.value||!keyboard.value)return
+  try{
+    const [shortcut,count]=await Promise.all([
+      invoke<unknown>('keyboard_shortcut_take'),invoke<unknown>('keyboard_activity_take'),
+    ])
+    if(id!==keyPollEpoch||!keyboard.value||hidden.value||quiet.value)return
+    const t=performance.now()
+    if(shortcut==='copy'||shortcut==='paste'){
+      if(!cueBusy()){lastShortcut=t;playKeyCue(shortcut,true)}
+    }else if(typeof count==='number'&&Number.isInteger(count)&&count>0&&count<=8&&t-lastShortcut>=850){
+      playKeyCue('typing',true)
+    }
+  }catch{/* Unsupported/background-revoked platform remains non-interactive. */}
+  if(id===keyPollEpoch&&!hidden.value&&keyboard.value)keyPollTimer=window.setTimeout(()=>globalKeyboardPoll(id),eco.value?250:120)
+}
+function refreshGlobalKeyboardPoll(){
+  clearTimeout(keyPollTimer);keyPollEpoch++
+  if(native&&!panel.value&&keyboard.value&&!quiet.value&&!hidden.value)void globalKeyboardPoll(keyPollEpoch)
+}
+function stopPractice(){
+ if(!practiceTap.value)return
+ clearScene();update()
+}
+function rehearseKey(e:KeyboardEvent){
+ if(!panel.value||hidden.value||quiet.value)return
+ const key=practiceKey(e,e.currentTarget===document.activeElement&&e.target===e.currentTarget)
+ if(!key)return
+ e.preventDefault();e.stopPropagation()
+ stopAutomatic()
+ if(!keyPulse.value||eventCue.value!=='typing')clearScene()
+ practiceTap.value=key;keyPulse.value=true
+ nativeKeySerial.value=(nativeKeySerial.value+1)%1024
+ eventCue.value='typing';lastInput=performance.now();act('type',620)
+}
+function focusedKey(e:KeyboardEvent){
+  if(native||(e.target as Element|null)?.closest?.('[data-key-practice]'))return
+  const t=performance.now()
+  const cue=focusCue(e,{enabled:keyboard.value,focused:document.hasFocus(),hidden:hidden.value,quiet:quiet.value,busy:cueBusy(),editable:editableTarget(e)},t,lastPulse)
+  if(!cue)return
+  lastPulse=t
+  playKeyCue(cue)
+  send('key-cue',cue)
+}
+const contextEnabled=ref(false),contextPending=ref(false),contextPlaying=ref(false)
+const contextWarning=ref('')
+const iconGrant=ref<[boolean,boolean]>([false,false]), iconPending=ref(false)
+let iconListen:UnlistenFn|undefined
+function acceptIcons(raw:unknown){
+  const next:[boolean,boolean]=Array.isArray(raw)&&raw.length===2?[raw[0]===true,raw[1]===true]:[false,false]
+  if(next[0]===iconGrant.value[0]&&next[1]===iconGrant.value[1])return
+  iconGrant.value=next
+  contextVersion++
+  if(pendingForeground?.icon!==undefined)pendingForeground=undefined
+  if(contextPlaying.value&&portalIcon.value!==undefined){clearScene();update()}
+}
+async function setIcon(index:0|1){
+  if(!native||!panel.value||!contextEnabled.value||quiet.value||hidden.value||iconPending.value)return
+  const desired:[boolean,boolean]=[...iconGrant.value]
+  desired[index]=!desired[index]
+  if(!desired[index])acceptIcons(desired)
+  iconPending.value=true
+  try{acceptIcons(await invoke('foreground_icons_set',{wechat:desired[0],codex:desired[1]}))}
+  catch{acceptIcons([false,false]);contextWarning.value='图标授权未确认，请重新打开设置。'}
+  finally{iconPending.value=false}
+}
+let contextListen:UnlistenFn|undefined,contextVersion=0,contextDue=0
+type PendingForeground={seen:number;cue?:unknown;icon?:HTMLCanvasElement|null}
+let pendingForeground:PendingForeground|undefined
+function acceptContext(enabled:boolean){
+  if(enabled===contextEnabled.value)return
+  contextVersion++
+  pendingForeground=undefined
+  contextDue=performance.now()+1750
+  contextEnabled.value=enabled
+  if(!enabled)acceptIcons([false,false])
+  if(!enabled&&contextPlaying.value){clearScene();update()}
+}
+async function setContext(enabled:boolean){
+  if(!native||enabled&&(!panel.value||quiet.value||hidden.value))return
+  if(!enabled)acceptContext(false)
+  contextPending.value=true;contextWarning.value=''
+  try{
+    const granted=await invoke<boolean>('context_set',{enabled})
+    if(enabled&&(!granted||quiet.value||hidden.value)){
+      if(granted)await invoke('context_set',{enabled:false})
+      else contextWarning.value='请在前台设置窗口中重试。'
+      acceptContext(false)
+    }else acceptContext(granted)
+  }catch{
+    acceptContext(false);contextWarning.value='状态未同步，请退出 Personal Pet 后重试。'
+  }finally{contextPending.value=false}
+}
+watch(quiet,on=>{if(on&&native&&panel.value)void setContext(false)},{flush:'sync'})
+function canSampleContext(){
+  return native&&!panel.value&&contextEnabled.value&&!hidden.value&&!quiet.value
+}
+function canPlayContext(){
+  return canSampleContext()&&!cueBusy()&&!contextPlaying.value&&!autoRunning.value&&pose.value==='idle'
+}
+watch(canSampleContext,ready=>{
+  if(!ready){contextVersion++;pendingForeground=undefined}
+},{flush:'sync'})
+watch([menu,dragging,partnerBusy],flags=>{
+  if(contextPlaying.value&&flags.some(Boolean)){clearScene();update()}
+},{flush:'sync'})
+const canPlayWeatherNotice=computed(()=>native&&!panel.value&&!quiet.value&&!hidden.value&&!cueBusy()&&!contextPlaying.value&&!autoRunning.value&&!keyPulse.value&&pose.value==='idle')
+watch(canPlayWeatherNotice,safe=>{liveWeather.noticeEnabled.value=safe},{immediate:true,flush:'sync'})
+watch(liveWeather.notice,next=>{
+  if(!next)return
+  const message=liveWeather.takeNotice()
+  if(message&&canPlayWeatherNotice.value){line.value=message;act('notice',4200)}
+})
+function tryPlayForeground(now:number){
+  const candidate=pendingForeground
+  if(!candidate)return
+  if(!pendingForegroundFresh(candidate.seen,now)){pendingForeground=undefined;return}
+  if(!canPlayContext())return
+  pendingForeground=undefined
+  ambientContext.interrupt(now)
+  if(candidate.icon!==undefined&&now-lastInput+APP_PORTAL.ms<180000){
+    contextPlaying.value=true
+    portalIcon.value=candidate.icon
+    line.value='小猫捡到了一枚图标。'
+    eventCue.value=APP_PORTAL.id;cueRun.value++
+    ambientDue=Math.max(ambientDue,now+APP_PORTAL.ms+18000)
+    act(APP_PORTAL.pose,APP_PORTAL.ms)
+    return
+  }
+  const scene=foregroundScene(candidate.cue,demoEventPlans,{allowed:true,ageMs:0,idleMs:now-lastInput})
+  if(!scene)return
+  contextPlaying.value=true
+  line.value=scene.line
+  eventCue.value=scene.id;cueRun.value++
+  ambientDue=Math.max(ambientDue,now+scene.ms+18000)
+  act(scene.pose,scene.ms)
+}
+async function pollAmbientContext(){
+  const t=performance.now()
+  if(!canSampleContext()){ambientContext.reset();return}
+  if(t<ambientPollAt)return
+  ambientPollAt=t+contextInterval(eco.value)
+  const version=contextVersion
+  try{
+    const current=await invoke<unknown>('context_current_cue')
+    if(version!==contextVersion||!canSampleContext())return
+    const now=performance.now()
+    const cue=ambientContext.sample({now,idleMs:lastNativeIdle,cue:current,enabled:contextEnabled.value,
+      hidden:hidden.value,quiet:quiet.value,busy:!canPlayContext()||!!pendingForeground,typing:keyPulse.value})
+    const scene=foregroundScene(cue,demoEventPlans,{allowed:canPlayContext(),ageMs:0,idleMs:lastNativeIdle??Infinity})
+    if(!scene)return
+    contextPlaying.value=true;eventCue.value=scene.id;cueRun.value++
+    line.value='还在忙这个呀，我陪你一会儿。'
+    ambientDue=Math.max(ambientDue,now+scene.ms+18000)
+    act(scene.pose,scene.ms)
+  }catch{ambientContext.reset()}
+}
+async function pollContext(){
+  const now=performance.now()
+  if(!canSampleContext())return
+  if(now<contextDue){tryPlayForeground(now);return}
+  const version=contextVersion
+  contextDue=now+contextInterval(eco.value)
+  try{
+    let icon:HTMLCanvasElement|null|undefined
+    if(iconGrant.value.some(Boolean)){
+      let response:unknown=null
+      try{response=await invoke<unknown>('foreground_icon')}catch{/* Optional icon path unavailable. */}
+      const event=decodeForegroundIcon(response)
+      if(event && iconGrant.value[event.app==='wechat'?0:1])icon=event.icon
+    }
+    const cue=await invoke<unknown>('context_cue')
+    const t=performance.now()
+    if(version!==contextVersion||!canSampleContext())return
+    if(cue==='context-clear'||t-now>=contextInterval(eco.value)){pendingForeground=undefined;return}
+    if(icon!==undefined)pendingForeground={seen:t,icon}
+    else if(foregroundScene(cue,demoEventPlans,{allowed:true,ageMs:0,idleMs:0}))pendingForeground={seen:t,cue}
+    tryPlayForeground(t)
+  }catch{await setContext(false)}
+}
+function endPulse(){if(keyPulse.value){clearScene();update()}}
+watch(keyboard,enabled=>{
+  if(native){refreshGlobalKeyboardPoll();if(!enabled)endPulse();return}
+  if(enabled)window.addEventListener('keydown',focusedKey,{passive:true})
+  else{window.removeEventListener('keydown',focusedKey);endPulse();lastPulse=-Infinity}
+})
+watch([hidden,quiet],()=>refreshGlobalKeyboardPoll(),{flush:'sync'})
+watch(quiet,on=>{
+  if(!on||!native||!keyboard.value)return
+  keyboard.value=false
+  void invoke('keyboard_activity_set',{enabled:false}).catch(()=>{})
+},{flush:'sync'})
+// The compact window is the sole scheduler for the native pair. Never synthesize input.
+const available=computed(()=>canRotate({
+ enabled:autoplay.value,hidden:hidden.value,quiet:quiet.value,dragging:dragging.value,
+ busy:!!(weatherStage.performance.value||menu.value||active.value||story.value||eventCue.value||theatre.value||demo.value||partnerBusy.value||pose.value!=='idle'),
+ resting:pose.value==='sleep'||pose.value==='drowsy'
+}))
+function stopAutomatic(){
+ if(autoRunning.value){clearScene();update()}
+}
+watch(available,ready=>{
+ clearTimeout(rotateTimer)
+ if(!ready||native&&panel.value)return
+ rotateTimer=window.setTimeout(()=>{
+  if(available.value)demonstrate(theatreCues[nextCue(showIndex,theatreCues.length)],true)
+ },eco.value?10000:3200)
+})
+watch(autoplay,on=>{if(!on)stopAutomatic()})
+watch([scale,kuroSkin,quiet,eco,autoplay,keyboard],preferences,{flush:'sync'})
+watch([story,suggest,draft],()=>{
+ if(panel.value)send('busy',!!(story.value||suggest.value||draft.value))
+})
+function attachRoom(){
+ if(!room)return
+ room.onmessage=({data})=>{
+  if(!data||typeof data.type!=='string')return
+  const v=data.value
+  if(data.type==='ready'&&!panel.value){preferences();return}
+  receiving=true
+  try{
+    if(data.type==='prefs'&&v){
+      resize(v.scale);kuroSkin.value=receiveSkin(v.skin,kuroSkin.value)
+      eco.value=v.eco===true;autoplay.value=v.auto===true;keyboard.value=v.keyboard===true
+      if(quiet.value!==(v.quiet===true))toggleQuiet()
+    }else if(!panel.value&&data.type==='busy'){
+      partnerBusy.value=v===true
+      if(partnerBusy.value)stopAutomatic()
+    }else if(!hidden.value&&!quiet.value){
+      if(data.type==='key-cue'&&(v==='typing'||v==='copy'||v==='paste'||v==='thinking'))playKeyCue(v)
+      else if(data.type==='automatic'&&panel.value&&available.value){
+        const q=theatreCues.find(x=>x.id===v);if(q)demonstrate(q,true)
+      }else if(!panel.value&&data.type==='cue'){
+        const q=theatreCues.find(x=>x.id===v);if(q)demonstrate(q)
+      }else if(!panel.value&&data.type==='scene'&&typeof v==='string'&&Object.hasOwn(demoEventPlans,v)){
+        chooseDemo(v as DemoEventId)
+        // Only the panel has an interactive suggestion, never block the desktop cat on it.
+        suggest.value=false
+      }else if(!panel.value&&data.type==='demo'&&demo.value!==v)quick()
+    }
+  }finally{receiving=false}
+ }
+ if(panel.value)send('ready')
+}
+function panelGone(){if(panel.value)send('busy',false)}
+async function poll(id:number){
+  if(hidden.value||!native||id!==epoch)return
+  try {
+    const ms=await invoke<number|null>('idle_ms')
+    if(id!==epoch)return
+    idleSupported.value=ms!==null
+    lastNativeIdle=ms
+    if(ms!==null&&!demo.value){
+      const wake=['drowsy','sleep'].includes(pose.value)&&ms<180000
+      lastInput=effectiveInput(performance.now(),ms,lastInput,haveSample)
+      haveSample=true
+      if(wake)act('wake',1400);else update()
+    }
+  }catch { idleSupported.value=false;lastNativeIdle=null }
+  if(id===epoch&&keyboard.value&&native){
+    try{const activeFlag=await invoke<boolean>('keyboard_activity_enabled');if(id===epoch&&activeFlag===false)keyboard.value=false}catch{}
+  }
+  if(id===epoch&&contextEnabled.value&&!panel.value){await pollContext();if(id===epoch)await pollAmbientContext()}
+  if(id===epoch)networkPoll=window.setTimeout(()=>poll(id),eco.value?2500:1000)
+}
+function visibility(hide=document.hidden){
+  epoch++;hidden.value=hide
+  clearTimeout(tick);clearTimeout(networkPoll)
+  if(hide){
+    ambientContext.reset();lastNativeIdle=null
+    if(native&&!panel.value)keyboard.value=false
+    if(native&&!panel.value&&contextEnabled.value)void setContext(false)
+    menu.value=false;end();clearScene();panelGone();return
+  }
+  lastInput=performance.now();lastSample=-Infinity;update();void poll(epoch)
+}
+function visibilityChanged(){visibility(document.hidden)}
+onMounted(async()=>{
+  try {
+    pets.value=await readPets()
+    if (!pets.value.length)throw Error()
+  }catch{error.value='没有可用的角色，请检查随包角色目录。';return}
+  if(native&&!panel.value)unlisten=await listen<boolean>('companion-hidden',e=>visibility(e.payload))
+  if(native){
+    if(!panel.value)contextListen=await listen<boolean>('app-context-enabled',e=>acceptContext(e.payload))
+    acceptContext(await invoke<boolean>('context_enabled'))
+    try{keyboard.value=await invoke<boolean>('keyboard_activity_enabled')===true}catch{keyboard.value=false}
+    try{
+      iconListen=await listen<unknown>('foreground-icons-enabled',e=>acceptIcons(e.payload))
+      acceptIcons(await invoke<unknown>('foreground_icons_enabled'))
+    }catch{acceptIcons([false,false])}
+  }
+  attachRoom()
+  window.addEventListener('pagehide',panelGone)
+  window.addEventListener('pointerdown',dismiss,true)
+  window.addEventListener('keydown',escape)
+  visibilityChanged()
+  window.addEventListener('pointermove',move,{passive:true})
+  window.addEventListener('pointerdown',noteMouse,{passive:true})
+  window.addEventListener('pointerup',noteMouse,{passive:true})
+  window.addEventListener('pointercancel',clearMouse)
+  window.addEventListener('blur',clearMouse)
+  window.addEventListener('pointerout',leaveWindow,{passive:true})
+  for(const event of ['pointerdown','keydown','wheel'])window.addEventListener(event,activity,{passive:true})
+  document.addEventListener('visibilitychange',visibilityChanged)
+ document.addEventListener('fullscreenchange',updateWeatherFullScreen)
+})
+onUnmounted(()=>{
+  visibility(true);unlisten?.();contextListen?.();iconListen?.();window.removeEventListener('pointermove',move);window.removeEventListener('pointerdown',noteMouse);window.removeEventListener('pointerup',noteMouse)
+  window.removeEventListener('pointercancel',clearMouse);window.removeEventListener('blur',clearMouse)
+  window.removeEventListener('pointerout',leaveWindow);clearMouse()
+  clearTimeout(rotateTimer);clearTimeout(keyPollTimer);keyPollEpoch++;room?.close()
+  window.removeEventListener('pagehide',panelGone)
+  window.removeEventListener('pointerdown',dismiss,true)
+  window.removeEventListener('keydown',escape)
+  window.removeEventListener('keydown',focusedKey)
+  for(const event of ['pointerdown','keydown','wheel'])window.removeEventListener(event,activity)
+  document.removeEventListener('visibilitychange',visibilityChanged)
+ document.removeEventListener('fullscreenchange',updateWeatherFullScreen)
+})
+</script>
+
+<template>
+<div v-if="error" role="alert">{{error}}</div>
+<main v-if="pet" :data-role="pet.id" :data-context="contextEnabled" :data-context-playing="contextPlaying" :data-state="pose" :data-keyboard="keyboard" :data-scale="scale" :data-autoplay="autoplay" :class="{native,compact:!panel,hidden,quiet,eco,dragging}" :style="{'--accent':pet.accent,'--size':scale/100}">
+  <header v-if="panel">
+    <div class="brand" @pointerdown="native&&$event.button===0&&nativeCommand('drag')"><PawPrint :size="20"/><b>Personal Pet</b></div>
+    <span class="mode">{{native?'桌面候选 1.2 β6.3':'离线候选 1.2 β6.3'}} · {{desktopText}}</span>
+    <button v-if="native" title="收起设置" @click="setPanel(false)"><X/></button>
+  </header>
+  <div v-if="!panel" class="tools">
+    <button title="拖动桌宠" @pointerdown="begin" @pointermove="travel" @pointerup="end" @lostpointercapture="end"><GripHorizontal/></button>
+    <button title="设置与演示" @click="setPanel(true)"><Settings2/></button>
+    <button title="缩小" data-size-down @click="resize(scale-10)" :disabled="scale<=70"><Minus/></button>
+    <button title="放大" data-size-up @click="resize(scale+10)" :disabled="scale>=160"><Plus/></button>
+    <button title="隐藏到托盘" @click="nativeCommand('hide')"><X/></button>
+  </div>
+  <div v-if="menu&&!panel" class="pet-menu" data-pet-menu role="group" aria-label="桌宠菜单" @contextmenu.prevent="menu=false">
+    <button @click="setPanel(true)" data-open-settings title="设置与演示"><Settings2/>设置</button>
+    <button @click="toggleAuto" :aria-pressed="autoplay" :disabled="quiet"><component :is="autoplay?Pause:Play"/>{{autoplay?'暂停':'轮播'}}</button>
+    <button @click="resetPosition" title="回到屏幕中央"><RotateCcw/>居中</button>
+    <button @click="nativeCommand('hide')" title="隐藏到托盘"><Minus/>隐藏</button>
+  </div>
+  <div class="layout">
+    <section class="scene" aria-label="伙伴互动">
+      <div v-if="panel" class="caption"><b>{{pet.name}}</b><span role="status">{{theatre?.label??(eventCue?demoEventPlans[eventCue].label:labels[pose])}}</span></div>
+      <div class="stage">
+        <div v-if="panel" class="terrain" aria-hidden="true">
+          <svg viewBox="0 0 530 244" preserveAspectRatio="none">
+            <path d="M0 111Q65 59 145 117T313 126Q436 75 530 103V244H0Z" fill="currentColor" opacity=".09"/>
+            <path d="M0 133C131 106 157 195 277 157S443 125 530 159V244H0Z" fill="currentColor" opacity=".1"/>
+            <path d="M0 169Q105 142 222 179T530 151V244H0Z" fill="currentColor" opacity=".13"/>
+          </svg>
+          <i v-for="n in 5" :key="n">✦</i>
+        </div>
+        <div class="float" aria-live="polite"><span id="bubble" v-if="bubble">{{bubble}}</span></div>
+        <button id="pet" :aria-label="'轻触'+pet.name" ref="target" :style="{translate:offset[0]+'px '+offset[1]+'px'}" @pointerdown="begin" @pointermove="travel" @pointerup="end" @pointercancel="end" @lostpointercapture="end" @click="clickPet" @contextmenu.prevent="rightClick">
+          <span class="shadow"></span>
+          <KuroCanvas v-if="pet.id==='inkcat'" :pose="pose" :x="gaze.x" :y="gaze.y" :skin="kuroSkin" @skin-fallback="kuroSkin='black'" :paused="hidden" :quiet="quiet" :eco="eco" :cue="theatre?.id" :cue-run="cueRun" :event-cue="eventCue" :portal-icon="portalIcon" :wardrobe="weatherLayer" :weather-scene="weatherStage.performance.value" :key-active="keyPulse" :pointer="pointer" :practice-key="practiceTap" :native-typing="keyPulse&&eventCue==='typing'" :key-serial="nativeKeySerial"/><img v-else draggable="false" :src="sprite" :alt="pet.name+' · '+labels[pose]">
+          <span v-if="pose==='sleep'&&!quiet" class="zz" aria-label="呼噜">z <sup>z</sup> <sup>Z</sup></span>
+        </button>
+      </div>
+      <div v-if="panel" class="tip">{{demo?'困倦 → 熟睡 → 苏醒':quiet?'安静陪伴，不弹气泡':native?'桌宠仍在原位，当前为设置预览':'按住拖动，轻点摸头'}}</div>
+    </section>
+    <aside v-if="panel">
+      <TodayLocalPanel :muted="quiet||hidden" :task-storage="taskStorage" :live-weather="liveWeather" @weather-play="playWeather" />
+      <div class="size-row" aria-label="桌宠大小">
+        <b>桌宠大小</b><button data-size-down title="缩小" @click="resize(scale-10)" :disabled="scale<=70"><Minus/></button>
+        <output aria-live="polite">{{scale}}%</output>
+        <button data-size-up title="放大" @click="resize(scale+10)" :disabled="scale>=160"><Plus/></button>
+        <button data-size-reset @click="resize(100)">重置</button>
+        <button v-if="!native" data-center @click="resetPosition">居中</button>
+      </div>
+      <h2>KuroCat 皮肤</h2>
+      <div v-if="pet.id==='inkcat'" class="settings kuro-skins" aria-label="KuroCat 官方皮肤"><button data-skin="black" :aria-pressed="kuroSkin==='black'" @click="kuroSkin='black'">原版黑猫</button><button data-skin="shorthair" :aria-pressed="kuroSkin==='shorthair'" @click="kuroSkin='shorthair'">原版短毛</button></div>
+      <RolePackPicker v-if="pet.id==='inkcat'" :active="kuroSkin" :suspended="hidden" @apply="kuroSkin=$event"/>
+      <div class="settings">
+        <button id="quiet" :aria-pressed="quiet" @click="toggleQuiet"><VolumeX/>安静模式<i/></button>
+        <button id="eco" :aria-pressed="eco" @click="eco=!eco"><Leaf/>低功耗<i/></button>
+      </div>
+      <div class="focus-controls">
+        <button id="focus-keys" :aria-pressed="keyboard" :disabled="keyboardPending||quiet&&!keyboard" @click="toggleKeyboard">
+          <span>{{native?'全局按键互动':'按键互动（窗口内预览）'}}</span><small>{{keyboardPending?'更新中':keyboard?'本次已开':'默认关闭'}}</small>
+        </button>
+        <p v-if="native">开启后其他应用里的按键节奏也能触发猫爪。Ctrl+C／Ctrl+V 只触发复制／粘贴小剧场，不拦截快捷键、不读剪贴板、不记录输入文字。隐藏或退出后关闭。</p>
+        <p v-else-if="keyboard">离线预览只响应这个窗口，普通按键只表现节奏。</p>
+        <div class="key-practice" data-key-practice tabindex="0" role="group" aria-label="键帽对照试键区" @keydown="rehearseKey" @blur="stopPractice">
+          <b>键帽对照 · 点这里试键</b>
+          <small>只在此区有焦点时显示实际字母或数字。移开焦点即停止。</small>
+        </div>
+        <p v-if="keyboardWarning" role="status">{{keyboardWarning}}</p>
+      </div>
+      <div v-if="native" class="focus-controls context-controls">
+        <button id="app-context" :aria-pressed="contextEnabled" :disabled="contextPending||quiet&&!contextEnabled" @click="setContext(!contextEnabled)">
+          <span>前台应用联动</span><small>{{contextPending?'更新中':contextEnabled?'本次已开 · 停止':quiet?'安静中 · 已关闭':'默认关闭 · 开启'}}</small>
+        </button>
+        <p>只在本机识别前台应用：浏览器、Office、微信／QQ、资源管理器、Codex、编辑器和 LanRAG。不读取标题、网页或输入。安静、隐藏或退出后关闭，再显示时可手动开启。</p>
+        <p v-if="contextWarning" role="status">{{contextWarning}}</p>
+        <div v-if="contextEnabled" aria-label="原图标联动">
+          <button :aria-pressed="iconGrant[0]" :disabled="iconPending" @click="setIcon(0)">微信原图标</button>
+          <button :aria-pressed="iconGrant[1]" :disabled="iconPending" @click="setIcon(1)">Codex 原图标</button>
+          <p>两项独立授权，默认关闭。只读取已授权前台应用的窗口图标，不读取窗口内容。</p>
+        </div>
+      </div>
+      <button id="quick" @click="quick">
+        <component :is="demo?RotateCcw:MoonStar"/>{{demo?'停止演示':'演示入睡'}}<span>7 秒</span>
+      </button>
+      <p class="hint">静置 3 分钟打盹，8 分钟入睡</p>
+      <div v-if="pet.actions.hunt" class="showroom" aria-label="猫咪动作预览">
+        <h3>动作小剧场<button id="autoplay" :aria-pressed="autoplay" :disabled="quiet&&!autoplay" @click="toggleAuto"><component :is="autoplay?Pause:Play"/>{{autoplay?'暂停轮播':'自动轮播'}}</button></h3>
+        <button v-for="cue in stagedActions" :key="cue.id" :data-pose-demo="cue.id" :title="cue.hint" :disabled="quiet" :aria-pressed="theatre?.id===cue.id" @click="demonstrate(cue)">{{cue.label}}</button>
+        <div class="facial-actions" aria-label="细节表情">
+          <h4>细节表情</h4>
+          <button v-for="cue in expressions" :key="cue.id" :data-pose-demo="cue.id" :title="cue.hint" :disabled="quiet" :aria-pressed="theatre?.id===cue.id" @click="demonstrate(cue)">{{cue.label}}</button>
+        </div>
+        <p class="theatre-hint" aria-live="polite">{{theatre?.hint??(autoplay?(quiet?'安静模式暂停轮播':'按顺序轮播，手动互动优先。'):"点动作可重播。拖动猫可移动，轻点可摸摸头。")}}</p>
+      </div>
+    </aside>
+  </div>
+  <section class="events" v-if="panel">
+    <h2>情景<span>{{native?'本机联动 · 不保存历史':'离线预演 · 不读取其他应用'}}</span></h2>
+    <div class="scene-origin">
+      <b>{{native?'实际触发':'本页互动'}}</b>
+      <p>{{native&&idleSupported?'系统空闲与恢复':'本窗口空闲与恢复'}} · {{keyboard?'按键互动已开启':'按键互动已关闭'}}</p>
+      <p v-if="native">{{contextEnabled?'前台联动已开启 · 仅本次':'前台联动已关闭'}}：浏览器播网页卡片，Office 按应用播翻页、表格或投影，聊天软件和资源管理器各有对应动作。切换到前台不代表真的有输入、浏览或检索。</p>
+    </div>
+    <button data-app-portal-preview :disabled="quiet" @click="playPortalPreview">黑洞捞图标 · 预演</button>
+    <h3 class="preview-heading">手动预演 <small>点按钮播放，不跟踪网页、复制粘贴或任务进度</small></h3>
+    <div class="demo-board">
+      <section v-for="group in demoGroups" :key="group.id" class="demo-group" :data-demo-group="group.id" :aria-labelledby="'demo-'+group.id">
+        <div class="demo-group-title"><h3 :id="'demo-'+group.id">{{group.label}}</h3><span>{{group.hint}}</span></div>
+        <div class="actions">
+          <button v-for="id in group.events" :key="id" :data-event="id" :title="demoEventPlans[id].label" :aria-pressed="active===id" :disabled="quiet" @click="chooseDemo(id)">
+            <component :is="demoIcon(id)"/>{{demoLabel(id)}}
+          </button>
+        </div>
+      </section>
+    </div>
+    <details class="story-drawer" id="kuro-stories">
+      <summary>情景对话 <span>Codex · B 站 · 工作与休息</span></summary>
+      <div class="story-board">
+        <section v-for="group in storyGroups" :key="group" class="story-group" :aria-label="group">
+          <h3>{{group}}</h3>
+          <button v-for="item in kuroStories.filter(s=>s.group===group)" :key="item.id" :data-story="item.id" :disabled="quiet" :aria-pressed="story?.id===item.id" @click="playStory(item)">{{item.title}}</button>
+        </section>
+      </div>
+      <div v-if="story" class="story-note" aria-live="polite">
+        <p v-if="!storyQuestion" role="status" class="story-beat">{{storyBeat}}</p>
+        <template v-else>
+          <h3>{{story.question}}</h3>
+          <div class="story-choices"><button v-for="choice in story.choices" :key="choice.id" :data-story-choice="choice.id" @click="replyStory(choice)">{{choice.label}}</button></div>
+        </template>
+      </div>
+      <p v-else-if="storyReply" class="story-note story-reply" aria-live="polite">{{storyReply}}</p>
+      <p v-else class="story-safe">手动播放预设，不读取 Codex 内容或真实网页，不会发送文字。</p>
+    </details>
+    <LocalReadPanel v-if="!hidden" :disabled="quiet" @react="onLocalReading"/>
+    <div v-if="suggest" class="callout">准备一份提问草稿？
+      <button id="prepare" @click="prepare('要点')">整理成要点<ArrowUpRight/></button>
+      <button @click="prepare('待办')">提取待办</button>
+    </div>
+    <div v-else-if="draft" class="callout"><span><b>LanRAG 草稿 · 未发送</b>　{{draft}}</span><button @click="clearScene();update()">收起</button></div>
+    <p v-else><ShieldCheck/>{{quiet?'安静模式已开启，关闭后可手动预演。':'预演不读取剪贴板、文件内容或浏览记录，不会发送数据。'}}</p>
+  </section>
+</main>
+</template>
+
+<style scoped>
+.key-practice{display:grid;gap:4px;margin-block:8px;padding:9px 11px;border:1px dashed var(--line,#b4c9c2);border-radius:8px;color:inherit}
+.key-practice:focus{outline:2px solid var(--accent,#578b7b);outline-offset:2px}
+.key-practice small{opacity:.78}
+</style>

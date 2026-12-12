@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128" role="img" aria-label="Personal Pet">
+  <title>Personal Pet</title>
+  <defs>
+    <linearGradient id="mint" x2="0.15" y2="1">
+      <stop stop-color="#daffeb"/><stop offset="1" stop-color="#75d2b4"/>
+    </linearGradient>
+    <linearGradient id="fur" x2="0.35" y2="1">
+      <stop stop-color="#343349"/><stop offset="1" stop-color="#191a2a"/>
+    </linearGradient>
+  </defs>
+  <rect x="5" y="5" width="118" height="118" rx="35" fill="url(#mint)"/>
+  <path d="M20 68C20 57 24 51 26 48L25 28Q25 19 33 23L51 34Q65 30 77 34L96 23Q104 19 103 29L102 49C107 55 109 61 109 70Q108 98 65 99C36 99 20 88 20 68Z" fill="url(#fur)"/>
+  <g fill="#daacc2"><path d="M33 41L32 31L43 37Z"/><path d="M96 41L97 31L86 37Z"/></g>
+  <g fill="#ccf575"><ellipse cx="45" cy="63" rx="11" ry="13"/><ellipse cx="83" cy="63" rx="11" ry="13"/></g>
+  <g fill="#22243c"><ellipse cx="47" cy="63" rx="4" ry="9"/><ellipse cx="85" cy="63" rx="4" ry="9"/></g>
+  <path d="M60 74Q64 71 68 74L64 78Z" fill="#ffa8a3"/>
+  <path d="M57 80Q60 83 64 79Q68 83 71 80" stroke="#ffedd2" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+  <g fill="#303043" stroke="#9adfc8" stroke-width="2.7"><rect x="31" y="88" width="27" height="18" rx="9"/><rect x="70" y="88" width="27" height="18" rx="9"/></g>
+</svg>

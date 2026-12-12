@@ -1,0 +1,6 @@
+{
+  "identifier":"companion-main",
+  "description":"Only the bundled companion UI may receive event notifications.",
+  "windows":["main"],
+  "permissions":["core:event:allow-listen","core:event:allow-unlisten"]
+}

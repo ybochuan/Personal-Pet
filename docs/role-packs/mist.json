@@ -1,0 +1,16 @@
+{
+  "formatVersion": 1,
+  "id": "local-mist",
+  "name": "雾青",
+  "author": "Personal Pet",
+  "license": "CC0-1.0",
+  "base": "black",
+  "palette": {
+    "body": "#547D79",
+    "earOuter": "#406460",
+    "legs": "#547D79",
+    "paws": "#E9E5D8",
+    "tail": "#406460",
+    "tailTip": "#E9E5D8"
+  }
+}
