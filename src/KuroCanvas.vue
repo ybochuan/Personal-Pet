@@ -16,6 +16,7 @@ import type {WeatherPerformance} from './use-weather-theatre'
 import {drawWeatherFair,weatherFairPose} from './weather-fair-fx'
 import {drawWeatherRain,weatherRainPose} from './weather-rain-fx'
 import {drawWeatherSnow,weatherSnowPose} from './weather-snow-fx'
+import {drawWindowProp,windowFrame,type WindowCue} from './window-choreography'
 import {APP_PORTAL,appPortalFrame,drawAppPortal} from './app-portal'
 
 type State = { [field:string]: number | boolean | {x:number;y:number} }
@@ -31,7 +32,7 @@ type Renderer = {
  clearPracticeKey(state:State):void
  triggerMouseClick(state:State,skin:unknown,right:boolean):void
 }
-const props=defineProps<{pose:Pose;x:number;y:number;skin:SkinChoice;paused:boolean;quiet:boolean;eco:boolean;cue?:TheatreCue["id"];cueRun:number;eventCue?:DemoEventId;portalIcon?:CanvasImageSource|null;wardrobe?:PetWardrobe;weatherScene?:WeatherPerformance;nativeTyping?:boolean;practiceKey?:PracticeKey;keyActive?:boolean;pointer?:MouseBeat;keySerial?:number}>()
+const props=defineProps<{pose:Pose;x:number;y:number;skin:SkinChoice;paused:boolean;quiet:boolean;eco:boolean;cue?:TheatreCue["id"];cueRun:number;eventCue?:DemoEventId;portalIcon?:CanvasImageSource|null;wardrobe?:PetWardrobe;weatherScene?:WeatherPerformance;windowCue?:{event:WindowCue;started:number};nativeTyping?:boolean;practiceKey?:PracticeKey;keyActive?:boolean;pointer?:MouseBeat;keySerial?:number}>()
 // undefined: manual preview; null: authorized event with generic prop.
 const portalSelected=()=>props.eventCue===APP_PORTAL.id&&props.portalIcon!==undefined
 let portalStart=performance.now()
@@ -102,7 +103,9 @@ function draw(now:number,first=false){
  const event=portalMode?undefined:props.eventCue;const story=props.cue||event
  const useUpstreamTyping=event==='typing'
  const q=event?eventPose(event,still?.95:t):theatreFrame(props.cue,still?(scene?1.6:props.cue==='doze'?1.7:.46):t)
- const pointer=(!story&&!portal&&!props.quiet&&!props.keyActive&&!props.weatherScene&&
+ const windowPose=props.windowCue&&!story&&!portal&&!props.quiet&&!props.keyActive&&!props.weatherScene
+   ?windowFrame(props.windowCue.event,now-props.windowCue.started,still):null
+ const pointer=(!windowPose&&!story&&!portal&&!props.quiet&&!props.keyActive&&!props.weatherScene&&
    !['type','pounce','sleep','drowsy','wake','groom','stretch'].includes(props.pose))?props.pointer:undefined
  if(pointer){m.px=pointer.x;m.py=pointer.y}
  const targets={headYaw:story?q.yaw:m.px*.79,headPitch:m.py*.54+m.sleep*.35-m.stretch*.27+q.pitch,
@@ -149,8 +152,17 @@ function draw(now:number,first=false){
  // Override only this rendered pose, not the physics state used by typing or theatre.
  const liveMouse=pointer?animateMouse(pointer,now,dt,still,renderer.MOUSE_BASE,renderer.LEFT_PAW_REST,mouseOffset):undefined
  mouseOffset=liveMouse?{x:liveMouse.mouseOffsetX,y:liveMouse.mouseOffsetY}:{x:0,y:0}
- const rendered=portal?{...state,...portal.cat}:liveMouse?{...state,...liveMouse}:state
+ let rendered=state
+ if(portal)rendered={...state,...portal.cat}
+ else if(windowPose)rendered={...state,...windowPose.cat}
+ else if(liveMouse){
+   const {attention:_,headNod,earTwitch,pupilBoost,...mousePose}=liveMouse
+   rendered={...state,...mousePose,headOffsetY:val('headOffsetY')+headNod,
+     earTwitch:val('earTwitch')+earTwitch,pupilScale:Math.max(1,val('pupilScale'))+pupilBoost}
+ }
  const anchor=renderer.drawScene(ctx,skin,rendered,{kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,...desk})
+ if(windowPose)drawWindowProp(ctx,windowPose)
+ if(node.value){if(windowPose)node.value.dataset.windowStage=windowPose.stage;else delete node.value.dataset.windowStage}
  if(!scene&&!event&&!portal&&props.pose!=='sleep')drawPetWardrobe(ctx,anchor,props.wardrobe,sceneTime,still)
  if(portal){
   drawAppPortal(ctx,portal,props.portalIcon??null)
@@ -174,7 +186,7 @@ watch(()=>[props.pose,props.cueRun,props.eventCue,props.cue],()=>{
  elapsed=0;pattern=-1;state.leftPawActive=false;state.rightPawActive=false;state.leftPaw={x:164,y:235};state.rightPaw={x:204,y:235};state.lieIntensity=0;state.earTwitch=0;state.tailFlickX=0;state.tailFlickY=0;if(!frame&&ctx&&!props.paused)draw(performance.now(),true)})
 watch(()=>[props.skin,props.paused,props.quiet],reset)
 watch(()=>props.practiceKey,(key,previous)=>{if(previous&&!key&&state)renderer.clearPracticeKey(state)})
-watch(()=>[props.wardrobe,props.keySerial,props.weatherScene?.serial,props.pointer,props.keyActive,props.practiceKey],()=>{if(!frame&&ctx&&!props.paused)draw(performance.now(),true)})
+watch(()=>[props.wardrobe,props.keySerial,props.weatherScene?.serial,props.windowCue,props.pointer,props.keyActive,props.practiceKey],()=>{if(!frame&&ctx&&!props.paused)draw(performance.now(),true)})
 onUnmounted(()=>{if(frame)cancelAnimationFrame(frame); reduced.removeEventListener('change',reset)})
 </script>
 <template><canvas ref="node" class="kuro-art" :data-kuro-skin="selected.id" :data-kuro-action="cue" :data-kuro-run="cueRun" :data-kuro-scene="sceneKind(cue)" :data-kuro-event="eventCue" :data-weather-code="paused||quiet?undefined:weatherScene?.code" :data-weather-origin="paused||quiet?undefined:weatherScene?.origin" :data-weather-stage="paused||quiet?undefined:weatherScene?.id" :data-kuro-prop="portalSelected()?'app-portal':eventCue?demoEventPlans[eventCue].prop:undefined" aria-hidden="true"></canvas></template>

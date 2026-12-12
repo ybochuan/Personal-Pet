@@ -1,4 +1,5 @@
 //! Opt-in: provide the PID and HWND of a new, blank Edge test window.
+#![cfg(windows)]
 #![allow(dead_code)]
 #[path="../src/context.rs"]
 mod context;

@@ -1,5 +1,7 @@
 #[path="../src/context.rs"]
 mod context;
+#[path="motion/window.rs"]
+mod window;
 use context::{AppKind::*,Gate,classify,checked_app,windowed};
 
 #[test]

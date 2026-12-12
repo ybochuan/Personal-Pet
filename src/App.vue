@@ -8,6 +8,7 @@ import {practiceKey,type PracticeKey} from './practice-key'
 import {foregroundScene,contextInterval,pendingForegroundFresh} from './foreground-scene'
 import {createAmbientContextCue} from './ambient-context-cue'
 import {usePetLayout} from './use-pet-layout'
+import {parseWindowCue,windowDurationMs,type WindowCue} from './window-choreography'
 import {canRotate,nextCue,petScale,effectiveInput} from './companion-layout'
 import {listen,type UnlistenFn} from '@tauri-apps/api/event'
 import {PawPrint,ArrowUpRight,MoonStar,VolumeX,Leaf,Globe,MousePointer2,Copy,ClipboardPaste,FileText,CheckCheck,TerminalSquare,RotateCcw,Settings2,X,GripHorizontal,Minus,Plus,Play,Pause,Check,ShieldCheck,Search,Download,Pencil,Save,Brain,LoaderCircle,TriangleAlert,Monitor} from 'lucide-vue-next'
@@ -70,6 +71,45 @@ watch([selected,quiet,eco],()=>{
 const pet=computed(()=>pets.value.find(p=>p.id===selected.value)??pets.value[0])
 const kuroSkin=shallowRef<SkinChoice>('black')
 const portalIcon=shallowRef<HTMLCanvasElement|null|undefined>(undefined)
+const windowMotion=shallowRef<{event:WindowCue;started:number}>()
+const windowTucked=ref(false)
+let tuckedOverride=false
+let restoreInteractionListener:UnlistenFn|undefined
+let coverFailsafe=0
+function setWindowTucked(tucked:boolean){
+  window.clearTimeout(coverFailsafe)
+  if(tucked&&!tuckedOverride)coverFailsafe=window.setTimeout(()=>{
+    setWindowTucked(false);if(canSampleContext())void setContext(false)
+  },14000)
+  if(tucked&&!tuckedOverride){
+    leaveDock()
+    if(!windowTucked.value&&contextPlaying.value){clearScene();update()}
+    windowTucked.value=true
+  }else if(!tucked){
+    tuckedOverride=false;windowTucked.value=false
+  }
+}
+function peekPetEdge(){
+  if(dock.value&&!quiet.value&&!windowTucked.value)peekDock()
+}
+function playWindow(event:WindowCue){
+  const ms=windowDurationMs(event)
+  if(!ms||!Number.isFinite(ms))return false
+  windowMotion.value={event,started:performance.now()}
+  act('notice',ms)
+  return true
+}
+const windowExamples=[
+  {label:'打开浏览器',event:{window:'activate',cue:'site-changed',side:'right'}},
+  {label:'窗边让路',event:{window:'move',cue:null,side:'left'}},
+  {label:'拖大窗口',event:{window:'resize',cue:null,side:'right'}},
+  {label:'缩小恢复',event:{window:'restore',cue:null,side:'right'}},
+  {label:'收好道具',event:{window:'close',cue:'site-changed',side:'left'}},
+] satisfies {label:string;event:WindowCue}[]
+function previewWindow(event:WindowCue){
+  if(quiet.value||hidden.value)return
+  clearScene();lastInput=performance.now();playWindow(event)
+}
 let taskStorage:Pick<Storage,'getItem'|'setItem'>|undefined
 try{taskStorage=window.localStorage}catch{/* In-memory tasks if storage is unavailable. */}
 function playPortalPreview(){
@@ -79,7 +119,7 @@ function playPortalPreview(){
   act(APP_PORTAL.pose,APP_PORTAL.ms)
 }
 const target=ref<HTMLButtonElement>()
-const {scale,offset,dragging,menu,begin,travel,end,resetPosition,ignoreClick}=usePetLayout(native,panel.value,target,error)
+const {scale,offset,dragging,menu,begin,travel,end,resetPosition,ignoreClick,dock,dockShift,peekDock,leaveDock,recallDock}=usePetLayout(native,panel.value,target,error)
 const autoplay=ref(false),autoRunning=ref(false),partnerBusy=ref(false)
 const keyboard=ref(false),keyPulse=ref(false),nativeKeySerial=ref(0)
 const keyboardPrivacy=ref(false),privacyPending=ref(false)
@@ -123,7 +163,7 @@ function hideMouseWhenIdle(){
  else clearMouse()
 }
 function noteMouse(e:PointerEvent){
- if(e.pointerType!=='mouse'||hidden.value||quiet.value||dragging.value||!target.value)return
+ if(e.pointerType!=='mouse'||hidden.value||quiet.value||dragging.value||dock.value||windowTucked.value||windowMotion.value||!target.value)return
  const prev=pointer.value
  const releasing=e.type==='pointerup'
  if(releasing&&!prev)return
@@ -156,9 +196,10 @@ function preferences(){
 }
 function resize(n:number){scale.value=petScale(n)}
 function toggleAuto(){menu.value=false;autoplay.value=!autoplay.value}
-function rightClick(){if(!panel.value)menu.value=!menu.value}
+function rightClick(){if(dock.value){recallDock();return}if(!panel.value)menu.value=!menu.value}
 function clickPet(e:MouseEvent){
  if(ignoreClick(e))return
+ if(dock.value){recallDock();return}
  tap()
 }
 const pose=ref<Pose>('idle'), demo=ref(false), gaze=ref({x:0,y:0})
@@ -214,7 +255,7 @@ let ambientDue=performance.now()+18000, ambientIndex=0, lastHunt=-Infinity
 let pointerHistory:CatPointerSample[]=[]
 let unlisten:UnlistenFn|undefined
 function neutral() {gaze.value={x:0,y:0};near=false;pointerHistory=[]}
-function clearScene(){ contextPlaying.value=false;keyPulse.value=false;practiceTap.value=undefined;autoRunning.value=false;theatre.value=undefined;eventCue.value=undefined;portalIcon.value=undefined;clearTimeout(storyTimer);story.value=undefined;storyBeat.value="";storyQuestion.value=false;storyReply.value="";
+function clearScene(){ windowMotion.value=undefined;contextPlaying.value=false;keyPulse.value=false;practiceTap.value=undefined;autoRunning.value=false;theatre.value=undefined;eventCue.value=undefined;portalIcon.value=undefined;clearTimeout(storyTimer);story.value=undefined;storyBeat.value="";storyQuestion.value=false;storyReply.value="";
   line.value='';suggest.value=false;draft.value='';active.value=''
   gesture='idle';expires=0;demo.value=false;ambientDue=performance.now()+18000;neutral()
 }
@@ -224,7 +265,7 @@ function update(){
   const t=performance.now()
   if(demo.value&&t-demoStart>=7000) {clearScene();lastInput=t}
   if(expires && t>=expires) {
-    expires=0;gesture='idle';line.value='';contextPlaying.value=false;keyPulse.value=false;practiceTap.value=undefined;autoRunning.value=false;theatre.value=undefined;eventCue.value=undefined;portalIcon.value=undefined;neutral()
+    expires=0;gesture='idle';line.value='';windowMotion.value=undefined;contextPlaying.value=false;keyPulse.value=false;practiceTap.value=undefined;autoRunning.value=false;theatre.value=undefined;eventCue.value=undefined;portalIcon.value=undefined;neutral()
     if(!suggest.value&&!draft.value)active.value=''
   }
   const idle=t-lastInput
@@ -278,7 +319,7 @@ function move(e:PointerEvent){
   noteMouse(e)
   activity()
   const t=performance.now()
-  const blocked=dragging.value||menu.value||hidden.value||quiet.value||demo.value||!!theatre.value||!!story.value||!!active.value||['wake','sleep','pet','hunt','pounce','type','stretch','wink','groom'].includes(pose.value)||!target.value
+  const blocked=dragging.value||!!dock.value||windowTucked.value||!!windowMotion.value||menu.value||hidden.value||quiet.value||demo.value||!!theatre.value||!!story.value||!!active.value||['wake','sleep','pet','hunt','pounce','type','stretch','wink','groom'].includes(pose.value)||!target.value
   if(e.pointerType==='touch'||t-lastSample<pointerInterval(near,eco.value,blocked))return
   lastSample=t
   const r=target.value!.getBoundingClientRect()
@@ -458,7 +499,7 @@ async function setIcon(index:0|1){
   finally{iconPending.value=false}
 }
 let contextListen:UnlistenFn|undefined,contextVersion=0,contextDue=0
-type PendingForeground={seen:number;cue?:unknown;icon?:HTMLCanvasElement|null}
+type PendingForeground={seen:number;cue?:unknown;icon?:HTMLCanvasElement|null;window?:WindowCue}
 let pendingForeground:PendingForeground|undefined
 function acceptContext(enabled:boolean){
   if(enabled===contextEnabled.value)return
@@ -466,7 +507,7 @@ function acceptContext(enabled:boolean){
   pendingForeground=undefined
   contextDue=performance.now()+1750
   contextEnabled.value=enabled
-  if(!enabled)acceptIcons([false,false])
+  if(!enabled){setWindowTucked(false);acceptIcons([false,false])}
   if(!enabled&&contextPlaying.value){clearScene();update()}
 }
 async function setContext(enabled:boolean){
@@ -489,15 +530,15 @@ function canSampleContext(){
   return native&&!panel.value&&contextEnabled.value&&!hidden.value&&!quiet.value
 }
 function canPlayContext(){
-  return canSampleContext()&&!cueBusy()&&!contextPlaying.value&&!autoRunning.value&&pose.value==='idle'
+  return canSampleContext()&&!windowTucked.value&&!dock.value&&!keyPulse.value&&!cueBusy()&&!contextPlaying.value&&!autoRunning.value&&pose.value==='idle'
 }
 watch(canSampleContext,ready=>{
-  if(!ready){contextVersion++;pendingForeground=undefined}
+  if(!ready){contextVersion++;pendingForeground=undefined;setWindowTucked(false)}
 },{flush:'sync'})
 watch([menu,dragging,partnerBusy],flags=>{
   if(contextPlaying.value&&flags.some(Boolean)){clearScene();update()}
 },{flush:'sync'})
-const canPlayWeatherNotice=computed(()=>native&&!panel.value&&!quiet.value&&!hidden.value&&!cueBusy()&&!contextPlaying.value&&!autoRunning.value&&!keyPulse.value&&pose.value==='idle')
+const canPlayWeatherNotice=computed(()=>native&&!panel.value&&!quiet.value&&!hidden.value&&!windowTucked.value&&!dock.value&&!cueBusy()&&!contextPlaying.value&&!autoRunning.value&&!keyPulse.value&&pose.value==='idle')
 watch(canPlayWeatherNotice,safe=>{liveWeather.noticeEnabled.value=safe},{immediate:true,flush:'sync'})
 watch(liveWeather.notice,next=>{
   if(!next)return
@@ -518,6 +559,11 @@ function tryPlayForeground(now:number){
     eventCue.value=APP_PORTAL.id;cueRun.value++
     ambientDue=Math.max(ambientDue,now+APP_PORTAL.ms+18000)
     act(APP_PORTAL.pose,APP_PORTAL.ms)
+    return
+  }
+  if(candidate.window&&playWindow(candidate.window)){
+    contextPlaying.value=true
+    ambientDue=Math.max(ambientDue,now+windowDurationMs(candidate.window)+18000)
     return
   }
   const scene=foregroundScene(candidate.cue,demoEventPlans,{allowed:true,ageMs:0,idleMs:now-lastInput})
@@ -542,6 +588,11 @@ async function pollAmbientContext(){
       hidden:hidden.value,quiet:quiet.value,busy:!canPlayContext()||!!pendingForeground,typing:keyPulse.value})
     const scene=foregroundScene(cue,demoEventPlans,{allowed:canPlayContext(),ageMs:0,idleMs:lastNativeIdle??Infinity})
     if(!scene)return
+    if(typeof cue==='string'&&playWindow({window:'ambient',cue,side:null})){
+      contextPlaying.value=true
+      ambientDue=Math.max(ambientDue,now+21000)
+      return
+    }
     contextPlaying.value=true;eventCue.value=scene.id;cueRun.value++
     line.value='还在忙这个呀，我陪你一会儿。'
     ambientDue=Math.max(ambientDue,now+scene.ms+18000)
@@ -562,11 +613,21 @@ async function pollContext(){
       const event=decodeForegroundIcon(response)
       if(event && iconGrant.value[event.app==='wechat'?0:1])icon=event.icon
     }
-    const cue=await invoke<unknown>('context_cue')
+    const raw=await invoke<unknown>('context_cue')
+    const event=parseWindowCue(raw)
+    const cue=typeof raw==='string'?raw:raw&&typeof raw==='object'&&'cue' in raw?raw.cue:null
     const t=performance.now()
     if(version!==contextVersion||!canSampleContext())return
-    if(cue==='context-clear'||t-now>=contextInterval(eco.value)){pendingForeground=undefined;return}
+    if(t-now>=contextInterval(eco.value)){pendingForeground=undefined;return}
+    if(event?.window==='fullscreen'){setWindowTucked(true);pendingForeground=undefined;return}
+    if(event?.window==='clear'||cue==='context-clear'){
+      setWindowTucked(false);pendingForeground=undefined
+      if(contextPlaying.value){clearScene();update()}
+      return
+    }
+    if(event)setWindowTucked(false)
     if(icon!==undefined)pendingForeground={seen:t,icon}
+    else if(event&&windowDurationMs(event))pendingForeground={seen:t,cue,window:event}
     else if(foregroundScene(cue,demoEventPlans,{allowed:true,ageMs:0,idleMs:0}))pendingForeground={seen:t,cue}
     tryPlayForeground(t)
   }catch{await setContext(false)}
@@ -674,7 +735,12 @@ onMounted(async()=>{
     pets.value=await readPets()
     if (!pets.value.length)throw Error()
   }catch{error.value='没有可用的角色，请检查随包角色目录。';return}
-  if(native&&!panel.value)unlisten=await listen<boolean>('companion-hidden',e=>visibility(e.payload))
+  if(native&&!panel.value){
+    unlisten=await listen<boolean>('companion-hidden',e=>visibility(e.payload))
+    restoreInteractionListener=await listen<unknown>('companion-restore-interaction',()=>{
+      recallDock();setWindowTucked(false);tuckedOverride=true
+    })
+  }
   if(native){
     if(panel.value){
       void setupPassThrough()
@@ -704,7 +770,7 @@ onMounted(async()=>{
  document.addEventListener('fullscreenchange',updateWeatherFullScreen)
 })
 onUnmounted(()=>{
-  ++passThroughRead;window.removeEventListener('focus',setupPassThrough);clearLiveKey();visibility(true);unlisten?.();contextListen?.();iconListen?.();window.removeEventListener('pointermove',move);window.removeEventListener('pointerdown',noteMouse);window.removeEventListener('pointerup',noteMouse)
+  window.clearTimeout(coverFailsafe);++passThroughRead;window.removeEventListener('focus',setupPassThrough);clearLiveKey();visibility(true);unlisten?.();restoreInteractionListener?.();contextListen?.();iconListen?.();window.removeEventListener('pointermove',move);window.removeEventListener('pointerdown',noteMouse);window.removeEventListener('pointerup',noteMouse)
   window.removeEventListener('pointercancel',clearMouse);window.removeEventListener('blur',clearMouse)
   window.removeEventListener('pointerout',leaveWindow);clearMouse()
   clearTimeout(rotateTimer);clearTimeout(keyPollTimer);keyPollEpoch++;room?.close()
@@ -720,7 +786,7 @@ onUnmounted(()=>{
 
 <template>
 <div v-if="error" role="alert">{{error}}</div>
-<main v-if="pet" :data-role="pet.id" :data-context="contextEnabled" :data-context-playing="contextPlaying" :data-state="pose" :data-keyboard="keyboard" :data-scale="scale" :data-autoplay="autoplay" :class="{native,compact:!panel,hidden,quiet,eco,dragging}" :style="{'--accent':pet.accent,'--size':scale/100}">
+<main v-if="pet" :data-role="pet.id" :data-context="contextEnabled" :data-context-playing="contextPlaying" :data-state="pose" :data-keyboard="keyboard" :data-scale="scale" :data-autoplay="autoplay" :class="{native,compact:!panel,hidden,quiet,eco,dragging,docked:!!dock,windowTucked}" :style="{'--accent':pet.accent,'--size':scale/100}">
   <header v-if="panel">
     <div class="brand" @pointerdown="native&&$event.button===0&&nativeCommand('drag')"><PawPrint :size="20"/><b>Personal Pet</b></div>
     <span class="mode">{{native?'桌面设置':'离线预览'}} · {{desktopText}}</span>
@@ -753,9 +819,9 @@ onUnmounted(()=>{
           <i v-for="n in 5" :key="n">✦</i>
         </div>
         <div class="float" aria-live="polite"><span id="bubble" v-if="bubble">{{bubble}}</span></div>
-        <button id="pet" :aria-label="'轻触'+pet.name" ref="target" :style="{translate:offset[0]+'px '+offset[1]+'px'}" @pointerdown="begin" @pointermove="travel" @pointerup="end" @pointercancel="end" @lostpointercapture="end" @click="clickPet" @contextmenu.prevent="rightClick">
+        <button id="pet" :aria-label="'轻触'+pet.name" ref="target" :style="{translate:(offset[0]+dockShift)+'px '+offset[1]+'px'}" @pointerenter="peekPetEdge" @pointerleave="leaveDock" @pointerdown="begin" @pointermove="travel" @pointerup="end" @pointercancel="end" @lostpointercapture="end" @click="clickPet" @contextmenu.prevent="rightClick">
           <span class="shadow"></span>
-          <KuroCanvas v-if="pet.id==='inkcat'" :pose="pose" :x="gaze.x" :y="gaze.y" :skin="kuroSkin" @skin-fallback="kuroSkin='black'" :paused="hidden" :quiet="quiet" :eco="eco" :cue="theatre?.id" :cue-run="cueRun" :event-cue="eventCue" :portal-icon="portalIcon" :wardrobe="weatherLayer" :weather-scene="weatherStage.performance.value" :key-active="keyPulse" :pointer="pointer" :practice-key="practiceTap" :native-typing="keyPulse&&eventCue==='typing'" :key-serial="nativeKeySerial"/><img v-else draggable="false" :src="sprite" :alt="pet.name+' · '+labels[pose]">
+          <KuroCanvas v-if="pet.id==='inkcat'" :pose="pose" :x="gaze.x" :y="gaze.y" :skin="kuroSkin" @skin-fallback="kuroSkin='black'" :paused="hidden" :quiet="quiet" :eco="eco" :cue="theatre?.id" :cue-run="cueRun" :event-cue="eventCue" :portal-icon="portalIcon" :wardrobe="weatherLayer" :weather-scene="weatherStage.performance.value" :window-cue="windowMotion" :key-active="keyPulse" :pointer="pointer" :practice-key="practiceTap" :native-typing="keyPulse&&eventCue==='typing'" :key-serial="nativeKeySerial"/><img v-else draggable="false" :src="sprite" :alt="pet.name+' · '+labels[pose]">
           <span v-if="pose==='sleep'&&!quiet" class="zz" aria-label="呼噜">z <sup>z</sup> <sup>Z</sup></span>
         </button>
       </div>
@@ -844,6 +910,10 @@ onUnmounted(()=>{
       <p>{{native&&idleSupported?'系统空闲与恢复':'本窗口空闲与恢复'}} · {{keyboard?'按键互动已开启':'按键互动已关闭'}}</p>
       <p v-if="native">{{contextEnabled?'前台联动已开启 · 仅本次':'前台联动已关闭'}}：浏览器播网页卡片，Office 按应用播翻页、表格或投影，聊天软件和资源管理器各有对应动作。切换到前台不代表真的有输入、浏览或检索。</p>
     </div>
+    <details class="story-drawer">
+      <summary>窗口动作预览 <span>不访问你正在使用的应用</span></summary>
+      <div class="actions"><button v-for="example in windowExamples" :key="example.label" :data-window-preview="example.event.window" type="button" :disabled="quiet" @click="previewWindow(example.event)">{{example.label}}</button></div>
+    </details>
     <button data-app-portal-preview :disabled="quiet" @click="playPortalPreview">黑洞捞图标 · 预演</button>
     <h3 class="preview-heading">手动预演 <small>点按钮播放，不跟踪网页、复制粘贴或任务进度</small></h3>
     <div class="demo-board">

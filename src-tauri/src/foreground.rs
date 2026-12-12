@@ -1,17 +1,18 @@
 //! One Windows foreground sample. No worker thread or retained handles.
-use crate::context::{checked_app, windowed, AppKind};
+use crate::context::{checked_app, display_mode, near_side, AppKind, DisplayMode, Observation, WindowFrame};
+use std::{collections::hash_map::RandomState, hash::BuildHasher, sync::LazyLock};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use windows_sys::Win32::{
     Foundation::{HANDLE, HWND, RECT},
-    Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONULL},
+    Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONULL},
     System::{
         StationsAndDesktops::{CloseDesktop, GetUserObjectInformationW, OpenInputDesktop,
             DESKTOP_READOBJECTS, UOI_NAME},
         Threading::{GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW,
             PROCESS_QUERY_LIMITED_INFORMATION},
     },
-    UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
-        IsIconic, IsWindowVisible},
+    UI::WindowsAndMessaging::{GetClientRect, GetDesktopWindow, GetForegroundWindow, GetShellWindow,
+        GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed},
 };
 
 pub(crate) fn ordinary_desktop() -> bool {
@@ -36,52 +37,107 @@ pub fn sample() -> Option<AppKind> {
 }
 
 pub(super) fn recognize_snapshot(current: impl Fn() -> HWND) -> Option<AppKind> {
-    inspect_snapshot(current, |_, _, image, _| checked_app(image))
+    snapshot(&current)?.inspect(current, |_, _, image, _| checked_app(image))
 }
 
 // Only a native callback can borrow the verified foreground identity. Do not retain it.
 pub(super) fn inspect_foreground<T>(
     inspect: impl FnOnce(HWND, HANDLE, &[u16], &dyn Fn() -> bool) -> Option<T>,
 ) -> Option<T> {
-    inspect_snapshot(|| unsafe { GetForegroundWindow() }, inspect)
+    let current = || unsafe { GetForegroundWindow() };
+    snapshot(&current)?.inspect(current, inspect)
 }
 
-fn inspect_snapshot<T>(
-    current: impl Fn() -> HWND,
-    inspect: impl FnOnce(HWND, HANDLE, &[u16], &dyn Fn() -> bool) -> Option<T>,
-) -> Option<T> {
+// No second foreground lookup loop. Only the main pet handle, obtained by
+// native code, is used to compare the two windows on their actual monitor.
+pub fn observation(pet: Option<HWND>) -> Option<Observation> {
+    let current = || unsafe { GetForegroundWindow() };
+    let front = snapshot(&current)?;
+    let same_display = pet.filter(|h| unsafe {
+        MonitorFromWindow(*h, MONITOR_DEFAULTTONULL) == front.monitor
+    });
+    if front.mode == DisplayMode::Fullscreen {
+        // Never inspect the process, name or icon of a full-screen application.
+        return (same_display.is_some() && front.hwnd == current()).then_some(Observation::Fullscreen);
+    }
+    let mut pet_rect = RECT::default();
+    let measured = same_display.is_some_and(|h| unsafe { GetWindowRect(h, &mut pet_rect) != 0 });
+    let app = front.inspect(current, |_, _, image, _| checked_app(image))?;
+    let frame = (measured && app != AppKind::Other).then(|| {
+        static SALT: LazyLock<RandomState> = LazyLock::new(RandomState::new);
+        WindowFrame {
+            key: SALT.hash_one((front.hwnd as usize, front.pid)),
+            bounds: front.rect,
+            maximized: front.mode == DisplayMode::Maximized,
+            side: near_side(front.rect, bounds(pet_rect)),
+        }
+    });
+    Some(Observation::App(app, frame))
+}
+
+// Borrowed only during one native tick; never stored in the gate.
+struct Snapshot {
+    hwnd: HWND,
+    pid: u32,
+    monitor: HMONITOR,
+    rect: [i32;4],
+    mode: DisplayMode,
+}
+
+fn snapshot(current: &impl Fn() -> HWND) -> Option<Snapshot> {
     if !ordinary_desktop() { return None; }
-    // SAFETY: Windows owns the borrowed foreground window and monitor. Results and
-    // lengths are checked; OwnedHandle closes the limited-query handle on every path.
+    // SAFETY: all windows and monitors are borrowed. Only a visible, non-minimized
+    // foreground window on a real monitor can reach the optional process probe.
     unsafe {
         let hwnd = current();
-        if hwnd.is_null() || IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 { return None; }
+        if hwnd.is_null() || hwnd == GetShellWindow() || hwnd == GetDesktopWindow()
+            || IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 { return None; }
+        let mut pid = 0;
+        if GetWindowThreadProcessId(hwnd, &mut pid) == 0 || pid == 0
+            || pid == GetCurrentProcessId() { return None; }
         let mut rect = RECT::default();
         let mut info = MONITORINFO::default();
         info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
         let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL);
         if monitor.is_null() || GetWindowRect(hwnd, &mut rect) == 0
-            || GetMonitorInfoW(monitor, &mut info) == 0
-            || !windowed(bounds(rect),bounds(info.rcMonitor)) { return None; }
-        let mut pid = 0;
-        if GetWindowThreadProcessId(hwnd, &mut pid) == 0 || pid == 0
-            || pid == GetCurrentProcessId() || hwnd != current() { return None; }
-        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if process.is_null() { return None; }
-        let process = OwnedHandle::from_raw_handle(process);
-        let mut image = [0u16; 1024];
-        let mut len = image.len() as u32;
-        let valid = std::cell::Cell::new(true);
-        let still_current = || {
-            let mut owner = 0;
-            let ok = valid.get() && hwnd == current()
-                && GetWindowThreadProcessId(hwnd, &mut owner) != 0 && owner == pid;
-            valid.set(ok); // Once focus is lost, never revive an in-flight sample.
-            ok
-        };
-        if QueryFullProcessImageNameW(process.as_raw_handle(), 0, image.as_mut_ptr(), &mut len) == 0
-            || !still_current() { return None; }
-        let result = inspect(hwnd, process.as_raw_handle(), image.get(..len as usize)?, &still_current)?;
-        still_current().then_some(result)
+            || GetMonitorInfoW(monitor, &mut info) == 0 { return None; }
+        let display = info.rcMonitor;
+        let zoomed = IsZoomed(hwnd) != 0;
+        let mut client = RECT::default();
+        // An unmeasurable client on a monitor-covering window stays quiet.
+        let full_client = zoomed && (GetClientRect(hwnd, &mut client) == 0 ||
+            (client.right >= display.right.saturating_sub(display.left)
+                && client.bottom >= display.bottom.saturating_sub(display.top)));
+        let mode = display_mode(bounds(rect), bounds(display), zoomed, full_client)?;
+        (hwnd == current()).then_some(Snapshot { hwnd, pid, monitor, rect: bounds(rect), mode })
+    }
+}
+
+impl Snapshot {
+    fn inspect<T>(&self, current: impl Fn() -> HWND,
+        inspect: impl FnOnce(HWND, HANDLE, &[u16], &dyn Fn() -> bool) -> Option<T>,
+    ) -> Option<T> {
+        let (hwnd, pid) = (self.hwnd, self.pid);
+        if self.mode == DisplayMode::Fullscreen || hwnd != current() { return None; }
+        // SAFETY: lengths are checked; OwnedHandle closes the limited-query handle on every path.
+        unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if process.is_null() { return None; }
+            let process = OwnedHandle::from_raw_handle(process);
+            let mut image = [0u16; 1024];
+            let mut len = image.len() as u32;
+            let valid = std::cell::Cell::new(true);
+            let still_current = || {
+                let mut owner = 0;
+                let ok = valid.get() && hwnd == current()
+                    && GetWindowThreadProcessId(hwnd, &mut owner) != 0 && owner == pid;
+                valid.set(ok); // Once focus is lost, never revive an in-flight sample.
+                ok
+            };
+            if QueryFullProcessImageNameW(process.as_raw_handle(), 0, image.as_mut_ptr(), &mut len) == 0
+                || !still_current() { return None; }
+            let result = inspect(hwnd, process.as_raw_handle(), image.get(..len as usize)?, &still_current)?;
+            still_current().then_some(result)
+        }
     }
 }

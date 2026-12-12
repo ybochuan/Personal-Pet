@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod geometry;
+mod edge_dock_monitors;
 mod context;
 mod foreground_icons;
 #[cfg(windows)]
@@ -19,7 +20,13 @@ fn apply_consent(window: &WebviewWindow, enabled: bool) -> bool {
         }
     }
     drop(gate);
-    if !enabled { let _ = window.emit("foreground-icons-enabled", (false, false)); }
+    if !enabled {
+        if let Some(main) = window.get_webview_window("main") {
+            let main_for_ui = main.clone();
+            let _ = main.run_on_main_thread(move || { let _ = apply_window_cover(&main_for_ui, false); });
+        }
+        let _ = window.emit("foreground-icons-enabled", (false, false));
+    }
     let _ = window.emit("app-context-enabled", enabled);
     enabled
 }
@@ -40,9 +47,16 @@ fn context_enabled(state: tauri::State<ContextGate>) -> bool {
     state.lock().is_ok_and(|gate| gate.enabled())
 }
 
-// JS can request one tick, never a process or a window. Return only a predefined animation.
+// Only predefined cues are serializable. No renderer-supplied targets or geometry.
+#[derive(serde::Serialize)]
+struct ContextTick {
+    cue: Option<&'static str>,
+    window: Option<&'static str>,
+    side: Option<&'static str>,
+}
+
 #[tauri::command]
-async fn context_cue(window: WebviewWindow) -> Option<&'static str> {
+fn context_cue(window: WebviewWindow) -> Option<ContextTick> {
     #[cfg(windows)]
     {
         if window.label() != "main" { return None; }
@@ -55,8 +69,18 @@ async fn context_cue(window: WebviewWindow) -> Option<&'static str> {
         }
         static START: std::sync::LazyLock<std::time::Instant> =
             std::sync::LazyLock::new(std::time::Instant::now);
+        let pet = window.hwnd().ok().map(|h| h.0);
         let mut gate = state.lock().ok()?;
-        gate.poll_for_ui(START.elapsed().as_millis() as u64, visible, foreground::sample)
+        let (cue, event) = gate.poll_observation(START.elapsed().as_millis() as u64, visible,
+            || foreground::observation(pet))?;
+        drop(gate);
+        let mut kind = event.as_ref().map(|event| event.kind);
+        match kind {
+            Some("fullscreen") if !apply_window_cover(&window, true).unwrap_or(false) => kind = Some("clear"),
+            Some("clear") => { let _ = apply_window_cover(&window, false); }
+            _ => {}
+        }
+        Some(ContextTick { cue, window: kind, side: event.and_then(|event| event.side) })
     }
     #[cfg(not(windows))]
     None
@@ -248,6 +272,18 @@ fn apply_mouse_passthrough(_window: &WebviewWindow, _enabled: bool) -> Result<()
     Err("Desktop click-through is only available on Windows".into())
 }
 
+fn apply_window_cover(main: &WebviewWindow, enabled: bool) -> Result<bool, String> {
+    let state = main.state::<MousePassThroughState>();
+    let mut guard = state.lock().map_err(|error| error.to_string())?;
+    guard.0.cover(enabled, |ignore| apply_mouse_passthrough(main, ignore))
+}
+
+fn rescue_window_cover(main: &WebviewWindow) -> Result<(), String> {
+    let state = main.state::<MousePassThroughState>();
+    let mut guard = state.lock().map_err(|error| error.to_string())?;
+    guard.0.rescue(|ignore| apply_mouse_passthrough(main, ignore))
+}
+
 fn set_mouse_passthrough(main: &WebviewWindow, enabled: bool) -> Result<bool, String> {
     let shared = main.state::<MousePassThroughState>();
     let (changed, menu, actual) = {
@@ -302,7 +338,7 @@ fn main() {
         .manage(ContextGate::default())
         .manage(IconGate::default())
         .manage(MousePassThroughState::default())
-        .invoke_handler(tauri::generate_handler![idle_ms, window_control, compact_layout, context_set, context_enabled, context_cue, context_current_cue,
+        .invoke_handler(tauri::generate_handler![idle_ms, window_control, compact_layout, edge_dock_monitors::edge_dock_monitors, context_set, context_enabled, context_cue, context_current_cue,
             foreground_icons_set, foreground_icons_enabled, foreground_icon,
             mouse_passthrough_get, mouse_passthrough_set,
             keyboard_activity::keyboard_activity_set, keyboard_activity::keyboard_activity_take,
@@ -340,8 +376,10 @@ fn main() {
                                 }
                             }
                             "restore-interaction" => {
+                                let _ = rescue_window_cover(&window);
                                 let _ = set_mouse_passthrough(&window, false);
                                 let _ = set_hidden(&window, false);
+                                let _ = window.emit_to("main", "companion-restore-interaction", ());
                             }
                             _ => {}
                         }

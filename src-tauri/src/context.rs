@@ -1,4 +1,8 @@
 //! Volatile consent and two-sample recognizer. No serializable process metadata.
+#[path = "window_motion.rs"]
+mod window_motion;
+pub use window_motion::{Observation, WindowFrame, WindowEvent, near_side, display_mode, DisplayMode};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AppKind {
     Edge, Chrome, Firefox, Assistant, Knowledge, Code, Notepad, NotepadPlus,
@@ -37,9 +41,9 @@ pub fn checked_app(path: &[u16]) -> Option<AppKind> {
     Some(classify(name).unwrap_or(AppKind::Other))
 }
 
-pub fn windowed([l,t,r,b]: [i32;4], [x,y,u,v]: [i32;4]) -> bool {
-    r > l && b > t && u > x && v > y && l < u && r > x && t < v && b > y
-        && !(l <= x && t <= y && r >= u && b >= v)
+#[cfg(test)]
+pub fn windowed(bounds: [i32;4], monitor: [i32;4]) -> bool {
+    display_mode(bounds, monitor, false, false) == Some(DisplayMode::Normal)
 }
 
 #[derive(Default)]
@@ -49,6 +53,7 @@ pub struct Gate {
     pending: Option<AppKind>,
     stable: Option<AppKind>,
     played: Option<u64>,
+    motion: window_motion::Motion,
 }
 
 impl Gate {
@@ -70,6 +75,32 @@ impl Gate {
             return Some("context-clear");
         }
         cue
+    }
+
+    // Reuse the same lazy, throttled sample for category and optional motion.
+    pub fn poll_observation(&mut self, ms: u64, visible: bool, collect: impl FnOnce() -> Option<Observation>)
+        -> Option<(Option<&'static str>, Option<WindowEvent>)> {
+        let previous = self.sampled;
+        let mut sample = None;
+        let cue = self.poll_for_ui(ms, visible, || {
+            sample = collect();
+            match sample {
+                Some(Observation::App(app, _)) => Some(app),
+                _ => None,
+            }
+        });
+        if self.sampled.is_none() || self.sampled == previous { return None; }
+        let gap = previous.is_some_and(|t| ms.saturating_sub(t) > 7_000);
+        let event = self.motion.update(sample, gap, cue.is_some_and(|id| id != "context-clear"));
+        let cue = cue.or_else(|| {
+            // A stable switch between two windows of the same app still has a
+            // category, even when the older app-level detector emits no cue.
+            if event.as_ref().is_some_and(|e| e.kind == "activate") {
+                if let Some(Observation::App(app, _)) = sample { return cue_for(app); }
+            }
+            None
+        });
+        (cue.is_some() || event.is_some()).then_some((cue, event))
     }
 
     // Idle ambience is allowed only for the already confirmed foreground.
