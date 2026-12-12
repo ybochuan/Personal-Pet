@@ -241,7 +241,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![idle_ms, window_control, compact_layout, context_set, context_enabled, context_cue, context_current_cue,
             foreground_icons_set, foreground_icons_enabled, foreground_icon,
             keyboard_activity::keyboard_activity_set, keyboard_activity::keyboard_activity_take,
-            keyboard_activity::keyboard_activity_enabled, keyboard_activity::keyboard_shortcut_take])
+            keyboard_activity::keyboard_activity_enabled, keyboard_activity::keyboard_shortcut_take,
+            keyboard_activity::keyboard_privacy_set, keyboard_activity::keyboard_visual_take])
         .setup(|app| {
             let show = MenuItem::with_id(app, "show", "显示 Personal Pet", true, None::<&str>)?;
             let hide = MenuItem::with_id(app, "hide", "隐藏", true, None::<&str>)?;

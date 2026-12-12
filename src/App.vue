@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {displayKey} from "./global-key-display"
 import {computed,onMounted,onUnmounted,ref,shallowRef,watch} from 'vue'
 import {invoke,isTauri} from '@tauri-apps/api/core'
 import {getCurrentWindow} from '@tauri-apps/api/window'
@@ -54,6 +55,36 @@ const target=ref<HTMLButtonElement>()
 const {scale,offset,dragging,menu,begin,travel,end,resetPosition,ignoreClick}=usePetLayout(native,panel.value,target,error)
 const autoplay=ref(false),autoRunning=ref(false),partnerBusy=ref(false)
 const keyboard=ref(false),keyPulse=ref(false),nativeKeySerial=ref(0)
+const keyboardPrivacy=ref(false),privacyPending=ref(false),liveKey=ref('')
+let liveKeyTimer=0
+try{keyboardPrivacy.value=localStorage.getItem('personal-pet:mask-keycaps')==='true'}catch{}
+function clearLiveKey(){clearTimeout(liveKeyTimer);liveKey.value=''}
+function flashLiveKey(raw:unknown){
+ const label=displayKey(raw,keyboardPrivacy.value)
+ if(!label)return
+ clearLiveKey();liveKey.value=label
+ liveKeyTimer=window.setTimeout(clearLiveKey,460)
+}
+async function toggleKeyPrivacy(){
+ if(privacyPending.value)return
+ privacyPending.value=true
+ const wanted=!keyboardPrivacy.value
+ if(wanted){keyboardPrivacy.value=true;clearLiveKey()}
+ try{
+  keyboardPrivacy.value=native?await invoke<boolean>('keyboard_privacy_set',{enabled:wanted})===true:wanted
+  if(keyboardPrivacy.value!==wanted){
+   keyboardPrivacy.value=true
+   keyboardWarning.value='隐私开关未同步；桌宠继续遮住键帽。'
+  }
+ }catch{
+  keyboardPrivacy.value=true
+  keyboardWarning.value='隐私设置未同步；桌宠继续遮住键帽。'
+ }finally{
+  try{localStorage.setItem('personal-pet:mask-keycaps',String(keyboardPrivacy.value))}catch{}
+  clearLiveKey();privacyPending.value=false
+ }
+}
+watch(keyboardPrivacy,()=>{clearLiveKey();practiceTap.value=undefined},{flush:'sync'})
 const practiceTap=shallowRef<PracticeKey>()
 const keyboardPending=ref(false),keyboardWarning=ref('')
 const pointer=shallowRef<MouseBeat>()
@@ -101,7 +132,7 @@ function send(type:string,value?:unknown){
  if(!receiving)room?.postMessage({type,value})
 }
 function preferences(){
- send('prefs',{scale:scale.value,quiet:quiet.value,eco:eco.value,skin:kuroSkin.value,auto:autoplay.value,keyboard:keyboard.value})
+ send('prefs',{scale:scale.value,quiet:quiet.value,eco:eco.value,skin:kuroSkin.value,auto:autoplay.value,keyboard:keyboard.value,keyPrivacy:keyboardPrivacy.value})
 }
 function resize(n:number){scale.value=petScale(n)}
 function toggleAuto(){menu.value=false;autoplay.value=!autoplay.value}
@@ -328,6 +359,10 @@ async function toggleKeyboard(){
   keyboardPending.value=true;keyboardWarning.value=''
   const wanted=!keyboard.value
   try{
+    if(wanted){
+      const nativeMasked=await invoke<boolean>('keyboard_privacy_set',{enabled:keyboardPrivacy.value})
+      if(nativeMasked!==keyboardPrivacy.value)throw Error('keycap privacy did not synchronize')
+    }
     keyboard.value=await invoke<boolean>('keyboard_activity_set',{enabled:wanted})===true
     if(wanted&&!keyboard.value)keyboardWarning.value='无法启用全局按键互动，请保持 Personal Pet 可见后重试。'
   }catch{keyboard.value=false;keyboardWarning.value='无法更新按键互动。'}
@@ -336,11 +371,12 @@ async function toggleKeyboard(){
 async function globalKeyboardPoll(id:number){
   if(id!==keyPollEpoch||!native||panel.value||hidden.value||quiet.value||!keyboard.value)return
   try{
-    const [shortcut,count]=await Promise.all([
-      invoke<unknown>('keyboard_shortcut_take'),invoke<unknown>('keyboard_activity_take'),
-    ])
+    const result=await invoke<unknown>('keyboard_visual_take')
+    if(!Array.isArray(result)||result.length!==3)throw Error('invalid keyboard preview response')
+    const [count,shortcut,keycap]=result
     if(id!==keyPollEpoch||!keyboard.value||hidden.value||quiet.value)return
     const t=performance.now()
+    if(!cueBusy())flashLiveKey(keycap)
     if(shortcut==='copy'||shortcut==='paste'){
       if(!cueBusy()){lastShortcut=t;playKeyCue(shortcut,true)}
     }else if(typeof count==='number'&&Number.isInteger(count)&&count>0&&count<=8&&t-lastShortcut>=850){
@@ -364,7 +400,8 @@ function rehearseKey(e:KeyboardEvent){
  e.preventDefault();e.stopPropagation()
  stopAutomatic()
  if(!keyPulse.value||eventCue.value!=='typing')clearScene()
- practiceTap.value=key;keyPulse.value=true
+  if(keyboardPrivacy.value)flashLiveKey('*')
+  practiceTap.value=keyboardPrivacy.value?undefined:key;keyPulse.value=true
  nativeKeySerial.value=(nativeKeySerial.value+1)%1024
  eventCue.value='typing';lastInput=performance.now();act('type',620)
 }
@@ -515,11 +552,11 @@ async function pollContext(){
 }
 function endPulse(){if(keyPulse.value){clearScene();update()}}
 watch(keyboard,enabled=>{
-  if(native){refreshGlobalKeyboardPoll();if(!enabled)endPulse();return}
+  if(native){refreshGlobalKeyboardPoll();if(!enabled){clearLiveKey();endPulse()}return}
   if(enabled)window.addEventListener('keydown',focusedKey,{passive:true})
   else{window.removeEventListener('keydown',focusedKey);endPulse();lastPulse=-Infinity}
 })
-watch([hidden,quiet],()=>refreshGlobalKeyboardPoll(),{flush:'sync'})
+watch([hidden,quiet],()=>{clearLiveKey();refreshGlobalKeyboardPoll()},{flush:'sync'})
 watch(quiet,on=>{
   if(!on||!native||!keyboard.value)return
   keyboard.value=false
@@ -542,7 +579,7 @@ watch(available,ready=>{
  },eco.value?10000:3200)
 })
 watch(autoplay,on=>{if(!on)stopAutomatic()})
-watch([scale,kuroSkin,quiet,eco,autoplay,keyboard],preferences,{flush:'sync'})
+watch([scale,kuroSkin,quiet,eco,autoplay,keyboard,keyboardPrivacy],preferences,{flush:'sync'})
 watch([story,suggest,draft],()=>{
  if(panel.value)send('busy',!!(story.value||suggest.value||draft.value))
 })
@@ -557,6 +594,7 @@ function attachRoom(){
     if(data.type==='prefs'&&v){
       resize(v.scale);kuroSkin.value=receiveSkin(v.skin,kuroSkin.value)
       eco.value=v.eco===true;autoplay.value=v.auto===true;keyboard.value=v.keyboard===true
+      keyboardPrivacy.value=v.keyPrivacy===true
       if(quiet.value!==(v.quiet===true))toggleQuiet()
     }else if(!panel.value&&data.type==='busy'){
       partnerBusy.value=v===true
@@ -641,7 +679,7 @@ onMounted(async()=>{
  document.addEventListener('fullscreenchange',updateWeatherFullScreen)
 })
 onUnmounted(()=>{
-  visibility(true);unlisten?.();contextListen?.();iconListen?.();window.removeEventListener('pointermove',move);window.removeEventListener('pointerdown',noteMouse);window.removeEventListener('pointerup',noteMouse)
+  clearLiveKey();visibility(true);unlisten?.();contextListen?.();iconListen?.();window.removeEventListener('pointermove',move);window.removeEventListener('pointerdown',noteMouse);window.removeEventListener('pointerup',noteMouse)
   window.removeEventListener('pointercancel',clearMouse);window.removeEventListener('blur',clearMouse)
   window.removeEventListener('pointerout',leaveWindow);clearMouse()
   clearTimeout(rotateTimer);clearTimeout(keyPollTimer);keyPollEpoch++;room?.close()
@@ -691,6 +729,7 @@ onUnmounted(()=>{
         <div class="float" aria-live="polite"><span id="bubble" v-if="bubble">{{bubble}}</span></div>
         <button id="pet" :aria-label="'轻触'+pet.name" ref="target" :style="{translate:offset[0]+'px '+offset[1]+'px'}" @pointerdown="begin" @pointermove="travel" @pointerup="end" @pointercancel="end" @lostpointercapture="end" @click="clickPet" @contextmenu.prevent="rightClick">
           <span class="shadow"></span>
+          <span v-if="liveKey&&!hidden&&!quiet" class="live-keycap" data-live-keycap aria-hidden="true">{{liveKey}}</span>
           <KuroCanvas v-if="pet.id==='inkcat'" :pose="pose" :x="gaze.x" :y="gaze.y" :skin="kuroSkin" @skin-fallback="kuroSkin='black'" :paused="hidden" :quiet="quiet" :eco="eco" :cue="theatre?.id" :cue-run="cueRun" :event-cue="eventCue" :portal-icon="portalIcon" :wardrobe="weatherLayer" :weather-scene="weatherStage.performance.value" :key-active="keyPulse" :pointer="pointer" :practice-key="practiceTap" :native-typing="keyPulse&&eventCue==='typing'" :key-serial="nativeKeySerial"/><img v-else draggable="false" :src="sprite" :alt="pet.name+' · '+labels[pose]">
           <span v-if="pose==='sleep'&&!quiet" class="zz" aria-label="呼噜">z <sup>z</sup> <sup>Z</sup></span>
         </button>
@@ -717,11 +756,14 @@ onUnmounted(()=>{
         <button id="focus-keys" :aria-pressed="keyboard" :disabled="keyboardPending||quiet&&!keyboard" @click="toggleKeyboard">
           <span>{{native?'全局按键互动':'按键互动（窗口内预览）'}}</span><small>{{keyboardPending?'更新中':keyboard?'本次已开':'默认关闭'}}</small>
         </button>
-        <p v-if="native">开启后其他应用里的按键节奏也能触发猫爪。Ctrl+C／Ctrl+V 只触发复制／粘贴小剧场，不拦截快捷键、不读剪贴板、不记录输入文字。隐藏或退出后关闭。</p>
-        <p v-else-if="keyboard">离线预览只响应这个窗口，普通按键只表现节奏。</p>
+        <p v-if="native">全局互动开启后，桌面小猫显示刚按下的实体键帽，不读取输入法文字、不拦截按键，也不保存记录。输入密码或分享屏幕前请打开隐私模式。</p>
+        <button id="keycap-privacy" type="button" role="switch" :aria-checked="keyboardPrivacy" :disabled="privacyPending" @click="toggleKeyPrivacy">
+          <span>键帽隐私模式</span><small>{{keyboardPrivacy?'只显示 *':'显示对应键帽'}}</small>
+        </button>
+        <p v-if="!native&&keyboard">离线预览只响应这个窗口，普通按键只表现节奏。</p>
         <div class="key-practice" data-key-practice tabindex="0" role="group" aria-label="键帽对照试键区" @keydown="rehearseKey" @blur="stopPractice">
           <b>键帽对照 · 点这里试键</b>
-          <small>只在此区有焦点时显示实际字母或数字。移开焦点即停止。</small>
+          <small>这里是试键区；开启全局互动后，不用留在此处。隐私模式开启时只显示 *。</small>
         </div>
         <p v-if="keyboardWarning" role="status">{{keyboardWarning}}</p>
       </div>

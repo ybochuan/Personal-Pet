@@ -1,4 +1,4 @@
-//! Session-only keyboard activity, with two fixed, read-only shortcut matches.
+//! Opt-in live keycap display. One latest physical key only; never translate typed text.
 use tauri::{Manager, WebviewWindow};
 
 fn main_visible(w: &WebviewWindow) -> bool {
@@ -76,6 +76,38 @@ pub async fn keyboard_shortcut_take(window: WebviewWindow) -> Option<&'static st
     { let _ = window; None }
 }
 
+
+#[tauri::command]
+pub fn keyboard_privacy_set(window: WebviewWindow, enabled: bool) -> bool {
+    #[cfg(windows)]
+    {
+        if window.label() != "settings" || !window.is_visible().unwrap_or(false)
+            || !window.is_focused().unwrap_or(false) {
+            return native::privacy();
+        }
+        native::set_privacy(enabled);
+        return native::privacy();
+    }
+    #[cfg(not(windows))]
+    { let _ = window; enabled }
+}
+
+#[tauri::command]
+pub fn keyboard_visual_take(window: WebviewWindow) -> (u8, Option<&'static str>, Option<String>) {
+    #[cfg(windows)]
+    {
+        if window.label() != "main" || !native::active() { return (0, None, None); }
+        if !main_visible(&window) || !crate::foreground::ordinary_desktop() {
+            native::pause();
+            let _ = window.run_on_main_thread(native::stop);
+            return (0, None, None);
+        }
+        return native::take_visual();
+    }
+    #[cfg(not(windows))]
+    { let _ = window; (0, None, None) }
+}
+
 /// Called only from the native main thread (including tray callbacks).
 pub fn stop() {
     #[cfg(windows)]
@@ -95,7 +127,7 @@ pub fn stop_for_window(window: &WebviewWindow) {
 #[cfg(windows)]
 mod native {
     use core::{mem::size_of, ptr::null_mut};
-    use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering::{Acquire, Release, Relaxed}};
+    use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, AtomicUsize, Ordering::{Acquire, Release, Relaxed}};
     use windows_sys::Win32::{
         Foundation::{HWND, LPARAM, LRESULT, WPARAM},
         System::LibraryLoader::GetModuleHandleW,
@@ -117,6 +149,50 @@ mod native {
     static SHORTCUT: AtomicU8 = AtomicU8::new(0);
     static HELD: AtomicU8 = AtomicU8::new(0);
     static ENABLED: AtomicBool = AtomicBool::new(false);
+    static PRIVATE: AtomicBool = AtomicBool::new(false);
+    const MASKED: u16 = u16::MAX;
+    // A single replaceable keycap token, not a stream or history.
+    static DISPLAY: AtomicU16 = AtomicU16::new(0);
+    pub(super) fn privacy() -> bool { PRIVATE.load(Acquire) }
+    pub(super) fn set_privacy(value: bool) {
+        PRIVATE.store(value, Release);
+        DISPLAY.store(0, Release);
+        let _ = take_shortcut();
+    }
+    pub(super) fn take_visual() -> (u8, Option<&'static str>, Option<String>) {
+        let n = take();
+        let shortcut = take_shortcut();
+        let key = DISPLAY.swap(0, Relaxed);
+        if privacy() {
+            return (n, None, (key != 0).then(|| "*".to_owned()));
+        }
+        let label = match shortcut {
+            Some("copy") => Some("Ctrl+C".to_owned()),
+            Some("paste") => Some("Ctrl+V".to_owned()),
+            _ => keycap(key),
+        };
+        (n, shortcut, label)
+    }
+    fn keycap(vk: u16) -> Option<String> {
+        let label = match vk {
+            MASKED => "*", 0x08 => "Backspace", 0x09 => "Tab", 0x0D => "Enter",
+            0x10 | 0xA0 | 0xA1 => "Shift", 0x11 | 0xA2 | 0xA3 => "Ctrl",
+            0x12 | 0xA4 | 0xA5 => "Alt", 0x13 => "Pause", 0x14 => "Caps Lock",
+            0x1B => "Esc", 0x20 => "Space", 0x21 => "Page Up", 0x22 => "Page Down",
+            0x23 => "End", 0x24 => "Home", 0x25 => "←", 0x26 => "↑",
+            0x27 => "→", 0x28 => "↓", 0x2C => "Print Screen", 0x2D => "Insert",
+            0x2E => "Delete", 0x5B | 0x5C => "Win", 0x90 => "Num Lock", 0x91 => "Scroll Lock",
+            0x6A => "Numpad *", 0x6B => "Numpad +", 0x6D => "Numpad -",
+            0x6E => "Numpad .", 0x6F => "Numpad /",
+            0xBA => ";", 0xBB => "=", 0xBC => ",", 0xBD => "-", 0xBE => ".",
+            0xBF => "/", 0xC0 => "`", 0xDB => "[", 0xDC => "\\", 0xDD => "]", 0xDE => "'",
+            0x30..=0x39 | 0x41..=0x5A => return char::from_u32(u32::from(vk)).map(|c| c.to_string()),
+            0x60..=0x69 => return Some(format!("Numpad {}", vk - 0x60)),
+            0x70..=0x87 => return Some(format!("F{}", vk - 0x6F)),
+            _ => return None,
+        };
+        Some(label.to_owned())
+    }
     pub(super) fn active() -> bool { ENABLED.load(Acquire) }
     pub(super) fn pause() { ENABLED.store(false, Release); clear(); }
     pub(super) fn take() -> u8 { ACTIVITY.swap(0, Relaxed) }
@@ -127,6 +203,7 @@ mod native {
         let _ = take();
         let _ = take_shortcut();
         HELD.store(0, Relaxed);
+        DISPLAY.store(0, Release);
     }
 
     fn increment(count: u8) -> u8 { count.saturating_add(1).min(MAX) }
@@ -156,9 +233,14 @@ mod native {
                 return;
             }
             let _ = ACTIVITY.fetch_update(Relaxed, Relaxed, |n| Some(increment(n)));
-            let assigned = shortcut_id(raw.data.keyboard.VKey);
+            let released = (u32::from(raw.data.keyboard.Flags) & RI_KEY_BREAK) != 0;
+            let vk = raw.data.keyboard.VKey;
+            if !released {
+                DISPLAY.store(if privacy() { MASKED } else { vk }, Relaxed);
+            }
+            let assigned = shortcut_id(vk);
             if assigned == 0 { return; }
-            if (u32::from(raw.data.keyboard.Flags) & RI_KEY_BREAK) != 0 {
+            if released {
                 HELD.fetch_and(!assigned, Relaxed);
                 return;
             }
@@ -242,6 +324,14 @@ mod native {
             assert!(!matches_shortcut(1, true, true, true, false));
             assert!(!matches_shortcut(1, false, false, true, false));
             assert!(!matches_shortcut(1, true, false, true, true));
+        }
+        #[test]
+        fn keycap_legend_is_physical_and_bounded() {
+            assert_eq!(keycap(0x41).as_deref(), Some("A"));
+            assert_eq!(keycap(0x26).as_deref(), Some("↑"));
+            assert_eq!(keycap(0x87).as_deref(), Some("F24"));
+            assert_eq!(keycap(MASKED).as_deref(), Some("*"));
+            assert!(keycap(0xE5).is_none()); // IME processing is not typed text for the pet.
         }
         #[test]
         fn anonymous_activity_counter_saturates() {

@@ -189,3 +189,5 @@ main:not(.compact) .layout aside :is(button,input,select,summary){min-height:32p
  main:not(.compact) .layout{grid-template-columns:minmax(0,1fr);gap:14px}
  main:not(.compact) .scene{height:clamp(295px,51vh,385px);position:relative;top:auto}
 }
+
+.live-keycap{position:absolute;z-index:5;left:50%;top:17%;translate:-50% 0;pointer-events:none;white-space:nowrap;background:#172d2b;color:#f3fffa;border:1px solid #638a7e;border-radius:7px;padding:3px 8px;font:600 12px/1.35 system-ui,sans-serif;box-shadow:0 3px 9px #1025223b}
