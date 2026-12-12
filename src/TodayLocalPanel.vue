@@ -1,12 +1,10 @@
 <script setup lang="ts">
 import {onBeforeUnmount,ref} from 'vue'
 import TodayCard from './TodayCard.vue'
-import WeatherTheatrePanel from './WeatherTheatrePanel.vue'
 import LiveWeatherPanel from './LiveWeatherPanel.vue'
 import {useLiveWeather,type LiveWeather} from './use-live-weather'
 import {MAX_ICS_BYTES,previewCalendarFile} from './local-calendar'
 const props=defineProps<{muted:boolean;taskStorage?:Pick<Storage,'getItem'|'setItem'>;liveWeather?:LiveWeather}>()
-const emit=defineEmits<{weatherPlay:[code:number|string,night:boolean]}>()
 const liveWeather=props.liveWeather??useLiveWeather()
 const reminders=ref(false), notice=ref(false)
 const preview=ref<Awaited<ReturnType<typeof previewCalendarFile>>>()
@@ -34,7 +32,6 @@ onBeforeUnmount(clearCalendar)
  <TodayCard :storage="taskStorage" :reminders-enabled="reminders" :muted="muted" @remind="notice=true">
   <template #weather>
    <LiveWeatherPanel :state="liveWeather" :muted="muted" />
-   <WeatherTheatrePanel :muted="muted" @play="(code,night)=>emit('weatherPlay',code,night)" />
 
   </template>
   <template #calendar>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {displayKey} from "./global-key-display"
+import {globalKeycapScene} from "./global-key-display"
 import {computed,onMounted,onUnmounted,ref,shallowRef,watch} from 'vue'
 import {invoke,isTauri} from '@tauri-apps/api/core'
 import {getCurrentWindow} from '@tauri-apps/api/window'
@@ -16,6 +16,10 @@ import {readPets,portrait,type LoadedPet} from './packs'
 import KuroCanvas from './KuroCanvas.vue'
 import RolePackPicker from './RolePackPicker.vue'
 import TodayLocalPanel from './TodayLocalPanel.vue'
+import CalendarWorkspace from './CalendarWorkspace.vue'
+import SettingsNavigation from './SettingsNavigation.vue'
+import {DEFAULT_SETTINGS_SECTION,type SettingsSection} from './settings-navigation'
+import WeatherTheatrePanel from './WeatherTheatrePanel.vue'
 import {useLiveWeather} from './use-live-weather'
 import {mousePropMs} from './ambient-pet-props'
 import {mouseBeat,type MouseBeat} from './mouse-choreography'
@@ -28,6 +32,29 @@ import {theatreCues,expressionIds,demoEventPlans,demoGroups,demoLabels,demoLines
 import {makeEvent} from '../integrations/mv3/event-v1.mjs'
 
 const native=isTauri()
+const settingsSection=ref<SettingsSection>(DEFAULT_SETTINGS_SECTION)
+const passThrough=ref(false), passThroughBusy=ref(false), passThroughReady=ref(false), passThroughError=ref('')
+let passThroughRead=0
+async function setupPassThrough(){
+  const request=++passThroughRead
+  try{
+    const enabled=await invoke<boolean>('mouse_passthrough_get')
+    if(request!==passThroughRead||passThroughBusy.value)return
+    passThrough.value=enabled===true
+    passThroughReady.value=true
+    passThroughError.value=''
+  }catch{
+    if(request===passThroughRead)passThroughError.value='暂时无法读取鼠标穿透状态，请从系统托盘操作。'
+  }
+}
+async function togglePassThrough(){
+  if(!passThroughReady.value||passThroughBusy.value)return
+  ++passThroughRead;passThroughBusy.value=true;passThroughError.value=''
+  try{
+    passThrough.value=await invoke<boolean>('mouse_passthrough_set',{enabled:!passThrough.value})===true
+  }catch{passThroughError.value='未能切换鼠标穿透，请从系统托盘检查。'}
+  finally{passThroughBusy.value=false}
+}
 const liveWeather=useLiveWeather()
 const weatherLayer=computed(()=>liveWeather.decision.value.layer)
 const panel=ref(!native||getCurrentWindow().label==='settings'), hidden=ref(document.hidden), idleSupported=ref(false)
@@ -55,16 +82,9 @@ const target=ref<HTMLButtonElement>()
 const {scale,offset,dragging,menu,begin,travel,end,resetPosition,ignoreClick}=usePetLayout(native,panel.value,target,error)
 const autoplay=ref(false),autoRunning=ref(false),partnerBusy=ref(false)
 const keyboard=ref(false),keyPulse=ref(false),nativeKeySerial=ref(0)
-const keyboardPrivacy=ref(false),privacyPending=ref(false),liveKey=ref('')
-let liveKeyTimer=0
+const keyboardPrivacy=ref(false),privacyPending=ref(false)
 try{keyboardPrivacy.value=localStorage.getItem('personal-pet:mask-keycaps')==='true'}catch{}
-function clearLiveKey(){clearTimeout(liveKeyTimer);liveKey.value=''}
-function flashLiveKey(raw:unknown){
- const label=displayKey(raw,keyboardPrivacy.value)
- if(!label)return
- clearLiveKey();liveKey.value=label
- liveKeyTimer=window.setTimeout(clearLiveKey,460)
-}
+function clearLiveKey(){practiceTap.value=undefined}
 async function toggleKeyPrivacy(){
  if(privacyPending.value)return
  privacyPending.value=true
@@ -84,7 +104,7 @@ async function toggleKeyPrivacy(){
   clearLiveKey();privacyPending.value=false
  }
 }
-watch(keyboardPrivacy,()=>{clearLiveKey();practiceTap.value=undefined},{flush:'sync'})
+watch(keyboardPrivacy,clearLiveKey,{flush:'sync'})
 const practiceTap=shallowRef<PracticeKey>()
 const keyboardPending=ref(false),keyboardWarning=ref('')
 const pointer=shallowRef<MouseBeat>()
@@ -339,14 +359,14 @@ function cueBusy(){
   return !!(demo.value||menu.value||dragging.value||active.value||story.value||partnerBusy.value
     ||theatre.value&&!autoRunning.value||eventCue.value&&!keyPulse.value&&!contextPlaying.value)
 }
-function playKeyCue(cue:FocusCue, fromNative=false) {
+function playKeyCue(cue:FocusCue, fromNative=false, renderedKey?:PracticeKey) {
   if(!keyboard.value||quiet.value||hidden.value||cueBusy())return
   stopAutomatic()
   if(contextPlaying.value)clearScene()
   if(!keyPulse.value)neutral()
   lastInput=performance.now();keyPulse.value=true
-  practiceTap.value=undefined
-  if(cue==='typing')nativeKeySerial.value=(nativeKeySerial.value+1)%1024
+  practiceTap.value=renderedKey
+  if(cue==='typing'||renderedKey)nativeKeySerial.value=(nativeKeySerial.value+1)%1024
   if(fromNative&&cue==='copy')line.value='按下了复制快捷键。'
   if(fromNative&&cue==='paste')line.value='按下了粘贴快捷键。'
   if(eventCue.value!==cue||!fromNative)cueRun.value++
@@ -376,10 +396,12 @@ async function globalKeyboardPoll(id:number){
     const [count,shortcut,keycap]=result
     if(id!==keyPollEpoch||!keyboard.value||hidden.value||quiet.value)return
     const t=performance.now()
-    if(!cueBusy())flashLiveKey(keycap)
-    if(shortcut==='copy'||shortcut==='paste'){
-      if(!cueBusy()){lastShortcut=t;playKeyCue(shortcut,true)}
-    }else if(typeof count==='number'&&Number.isInteger(count)&&count>0&&count<=8&&t-lastShortcut>=850){
+    const key=globalKeycapScene(keycap,keyboardPrivacy.value)
+    if(!keyboardPrivacy.value&&(shortcut==='copy'||shortcut==='paste')){
+      if(!cueBusy()){lastShortcut=t;playKeyCue(shortcut,true,key)}
+    }else if(key){
+      playKeyCue('typing',true,key)
+    }else if(!practiceTap.value&&typeof count==='number'&&Number.isInteger(count)&&count>0&&count<=8&&t-lastShortcut>=850){
       playKeyCue('typing',true)
     }
   }catch{/* Unsupported/background-revoked platform remains non-interactive. */}
@@ -400,8 +422,7 @@ function rehearseKey(e:KeyboardEvent){
  e.preventDefault();e.stopPropagation()
  stopAutomatic()
  if(!keyPulse.value||eventCue.value!=='typing')clearScene()
-  if(keyboardPrivacy.value)flashLiveKey('*')
-  practiceTap.value=keyboardPrivacy.value?undefined:key;keyPulse.value=true
+ practiceTap.value=keyboardPrivacy.value?globalKeycapScene('*',true):key;keyPulse.value=true
  nativeKeySerial.value=(nativeKeySerial.value+1)%1024
  eventCue.value='typing';lastInput=performance.now();act('type',620)
 }
@@ -655,6 +676,10 @@ onMounted(async()=>{
   }catch{error.value='没有可用的角色，请检查随包角色目录。';return}
   if(native&&!panel.value)unlisten=await listen<boolean>('companion-hidden',e=>visibility(e.payload))
   if(native){
+    if(panel.value){
+      void setupPassThrough()
+      window.addEventListener('focus',setupPassThrough)
+    }
     if(!panel.value)contextListen=await listen<boolean>('app-context-enabled',e=>acceptContext(e.payload))
     acceptContext(await invoke<boolean>('context_enabled'))
     try{keyboard.value=await invoke<boolean>('keyboard_activity_enabled')===true}catch{keyboard.value=false}
@@ -679,7 +704,7 @@ onMounted(async()=>{
  document.addEventListener('fullscreenchange',updateWeatherFullScreen)
 })
 onUnmounted(()=>{
-  clearLiveKey();visibility(true);unlisten?.();contextListen?.();iconListen?.();window.removeEventListener('pointermove',move);window.removeEventListener('pointerdown',noteMouse);window.removeEventListener('pointerup',noteMouse)
+  ++passThroughRead;window.removeEventListener('focus',setupPassThrough);clearLiveKey();visibility(true);unlisten?.();contextListen?.();iconListen?.();window.removeEventListener('pointermove',move);window.removeEventListener('pointerdown',noteMouse);window.removeEventListener('pointerup',noteMouse)
   window.removeEventListener('pointercancel',clearMouse);window.removeEventListener('blur',clearMouse)
   window.removeEventListener('pointerout',leaveWindow);clearMouse()
   clearTimeout(rotateTimer);clearTimeout(keyPollTimer);keyPollEpoch++;room?.close()
@@ -698,7 +723,7 @@ onUnmounted(()=>{
 <main v-if="pet" :data-role="pet.id" :data-context="contextEnabled" :data-context-playing="contextPlaying" :data-state="pose" :data-keyboard="keyboard" :data-scale="scale" :data-autoplay="autoplay" :class="{native,compact:!panel,hidden,quiet,eco,dragging}" :style="{'--accent':pet.accent,'--size':scale/100}">
   <header v-if="panel">
     <div class="brand" @pointerdown="native&&$event.button===0&&nativeCommand('drag')"><PawPrint :size="20"/><b>Personal Pet</b></div>
-    <span class="mode">{{native?'桌面候选 1.2 β6.3':'离线候选 1.2 β6.3'}} · {{desktopText}}</span>
+    <span class="mode">{{native?'桌面设置':'离线预览'}} · {{desktopText}}</span>
     <button v-if="native" title="收起设置" @click="setPanel(false)"><X/></button>
   </header>
   <div v-if="!panel" class="tools">
@@ -714,7 +739,8 @@ onUnmounted(()=>{
     <button @click="resetPosition" title="回到屏幕中央"><RotateCcw/>居中</button>
     <button @click="nativeCommand('hide')" title="隐藏到托盘"><Minus/>隐藏</button>
   </div>
-  <div class="layout">
+  <div class="layout" :class="{'settings-layout':panel}">
+    <SettingsNavigation v-if="panel" v-model="settingsSection"/>
     <section class="scene" aria-label="伙伴互动">
       <div v-if="panel" class="caption"><b>{{pet.name}}</b><span role="status">{{theatre?.label??(eventCue?demoEventPlans[eventCue].label:labels[pose])}}</span></div>
       <div class="stage">
@@ -729,15 +755,19 @@ onUnmounted(()=>{
         <div class="float" aria-live="polite"><span id="bubble" v-if="bubble">{{bubble}}</span></div>
         <button id="pet" :aria-label="'轻触'+pet.name" ref="target" :style="{translate:offset[0]+'px '+offset[1]+'px'}" @pointerdown="begin" @pointermove="travel" @pointerup="end" @pointercancel="end" @lostpointercapture="end" @click="clickPet" @contextmenu.prevent="rightClick">
           <span class="shadow"></span>
-          <span v-if="liveKey&&!hidden&&!quiet" class="live-keycap" data-live-keycap aria-hidden="true">{{liveKey}}</span>
           <KuroCanvas v-if="pet.id==='inkcat'" :pose="pose" :x="gaze.x" :y="gaze.y" :skin="kuroSkin" @skin-fallback="kuroSkin='black'" :paused="hidden" :quiet="quiet" :eco="eco" :cue="theatre?.id" :cue-run="cueRun" :event-cue="eventCue" :portal-icon="portalIcon" :wardrobe="weatherLayer" :weather-scene="weatherStage.performance.value" :key-active="keyPulse" :pointer="pointer" :practice-key="practiceTap" :native-typing="keyPulse&&eventCue==='typing'" :key-serial="nativeKeySerial"/><img v-else draggable="false" :src="sprite" :alt="pet.name+' · '+labels[pose]">
           <span v-if="pose==='sleep'&&!quiet" class="zz" aria-label="呼噜">z <sup>z</sup> <sup>Z</sup></span>
         </button>
       </div>
       <div v-if="panel" class="tip">{{demo?'困倦 → 熟睡 → 苏醒':quiet?'安静陪伴，不弹气泡':native?'桌宠仍在原位，当前为设置预览':'按住拖动，轻点摸头'}}</div>
     </section>
-    <aside v-if="panel">
-      <TodayLocalPanel :muted="quiet||hidden" :task-storage="taskStorage" :live-weather="liveWeather" @weather-play="playWeather" />
+    <aside v-if="panel" class="settings-content">
+      <section v-show="settingsSection==='today'" role="tabpanel" id="settings-panel-today" aria-labelledby="settings-tab-today" tabindex="0">
+        <CalendarWorkspace/>
+        <TodayLocalPanel :muted="quiet||hidden" :task-storage="taskStorage" :live-weather="liveWeather" />
+      </section>
+      <section v-show="settingsSection==='pet'" role="tabpanel" id="settings-panel-pet" aria-labelledby="settings-tab-pet" tabindex="0">
+      <h2>外观与桌面</h2>
       <div class="size-row" aria-label="桌宠大小">
         <b>桌宠大小</b><button data-size-down title="缩小" @click="resize(scale-10)" :disabled="scale<=70"><Minus/></button>
         <output aria-live="polite">{{scale}}%</output>
@@ -752,6 +782,16 @@ onUnmounted(()=>{
         <button id="quiet" :aria-pressed="quiet" @click="toggleQuiet"><VolumeX/>安静模式<i/></button>
         <button id="eco" :aria-pressed="eco" @click="eco=!eco"><Leaf/>低功耗<i/></button>
       </div>
+      <div v-if="native" class="focus-controls">
+        <button id="mouse-passthrough" type="button" role="switch" :aria-checked="passThrough" :disabled="!passThroughReady||passThroughBusy" @click="togglePassThrough">
+          <span>鼠标穿透</span><small>{{passThrough?'已开启':'已关闭'}}</small>
+        </button>
+        <p>开启后可以点到小猫背后的窗口；要重新拖动小猫，请在此关闭，或从系统托盘恢复互动。</p>
+        <p v-if="passThroughError" role="alert">{{passThroughError}}</p>
+      </div>
+      </section>
+      <section v-show="settingsSection==='privacy'" role="tabpanel" id="settings-panel-privacy" aria-labelledby="settings-tab-privacy" tabindex="0">
+      <h2>联动与隐私</h2>
       <div class="focus-controls">
         <button id="focus-keys" :aria-pressed="keyboard" :disabled="keyboardPending||quiet&&!keyboard" @click="toggleKeyboard">
           <span>{{native?'全局按键互动':'按键互动（窗口内预览）'}}</span><small>{{keyboardPending?'更新中':keyboard?'本次已开':'默认关闭'}}</small>
@@ -779,6 +819,11 @@ onUnmounted(()=>{
           <p>两项独立授权，默认关闭。只读取已授权前台应用的窗口图标，不读取窗口内容。</p>
         </div>
       </div>
+      <LocalReadPanel v-if="!hidden" :disabled="quiet" @react="onLocalReading"/>
+      </section>
+      <section v-show="settingsSection==='theatre'" role="tabpanel" id="settings-panel-theatre" aria-labelledby="settings-tab-theatre" tabindex="0">
+      <h2>动作与剧场</h2>
+      <WeatherTheatrePanel :muted="quiet||hidden" @play="playWeather"/>
       <button id="quick" @click="quick">
         <component :is="demo?RotateCcw:MoonStar"/>{{demo?'停止演示':'演示入睡'}}<span>7 秒</span>
       </button>
@@ -792,9 +837,7 @@ onUnmounted(()=>{
         </div>
         <p class="theatre-hint" aria-live="polite">{{theatre?.hint??(autoplay?(quiet?'安静模式暂停轮播':'按顺序轮播，手动互动优先。'):"点动作可重播。拖动猫可移动，轻点可摸摸头。")}}</p>
       </div>
-    </aside>
-  </div>
-  <section class="events" v-if="panel">
+  <section class="events">
     <h2>情景<span>{{native?'本机联动 · 不保存历史':'离线预演 · 不读取其他应用'}}</span></h2>
     <div class="scene-origin">
       <b>{{native?'实际触发':'本页互动'}}</b>
@@ -831,7 +874,6 @@ onUnmounted(()=>{
       <p v-else-if="storyReply" class="story-note story-reply" aria-live="polite">{{storyReply}}</p>
       <p v-else class="story-safe">手动播放预设，不读取 Codex 内容或真实网页，不会发送文字。</p>
     </details>
-    <LocalReadPanel v-if="!hidden" :disabled="quiet" @react="onLocalReading"/>
     <div v-if="suggest" class="callout">准备一份提问草稿？
       <button id="prepare" @click="prepare('要点')">整理成要点<ArrowUpRight/></button>
       <button @click="prepare('待办')">提取待办</button>
@@ -839,6 +881,9 @@ onUnmounted(()=>{
     <div v-else-if="draft" class="callout"><span><b>LanRAG 草稿 · 未发送</b>　{{draft}}</span><button @click="clearScene();update()">收起</button></div>
     <p v-else><ShieldCheck/>{{quiet?'安静模式已开启，关闭后可手动预演。':'预演不读取剪贴板、文件内容或浏览记录，不会发送数据。'}}</p>
   </section>
+      </section>
+    </aside>
+  </div>
 </main>
 </template>
 
@@ -846,4 +891,18 @@ onUnmounted(()=>{
 .key-practice{display:grid;gap:4px;margin-block:8px;padding:9px 11px;border:1px dashed var(--line,#b4c9c2);border-radius:8px;color:inherit}
 .key-practice:focus{outline:2px solid var(--accent,#578b7b);outline-offset:2px}
 .key-practice small{opacity:.78}
+main:not(.compact) .settings-layout{grid-template-columns:124px minmax(190px,.78fr) minmax(0,1.22fr)}
+.settings-content{min-width:0}.settings-content>section>h2{margin:0 0 14px}
+.settings-content>section:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:6px}
+@media(max-width:880px){
+ main:not(.compact) .settings-layout{grid-template-columns:minmax(140px,.6fr) minmax(0,1.4fr)}
+ .settings-layout>:first-child{grid-column:1/-1}
+ .settings-layout .scene{min-height:220px}
+}
+@media(max-width:700px){
+ main:not(.compact) .settings-layout{grid-template-columns:minmax(0,1fr)}
+ .settings-layout .scene{height:245px;min-height:0}
+ .settings-layout .stage{min-height:155px}
+ .settings-layout .scene #pet{max-width:200px;max-height:200px}
+}
 </style>

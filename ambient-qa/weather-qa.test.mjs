@@ -109,16 +109,19 @@ beta('all 29 raw observation and forecast codes reach the separate theatre data 
   assert.equal(d.theatre.current.isDay,false)
  }
 })
-beta('Today manual presets are complete and cannot edit the selected city, weather facts or forecast',async t=>{
+beta('Theatre manual presets stay out of Today and cannot edit the selected city, weather facts or forecast',async t=>{
  const x=await mounted(t)
  await choose(x,A,sample(3,start-min,{forecast:61}))
  await x.tick(5300)
  const before=[x.requests.length,liveText(x),x.store.get(key)]
  const select=byData(x,'weather-preset')
- assert.ok(select,'missing Today weather controls')
+ assert.ok(select,'missing Theatre weather controls')
  const today=byData(x,'today-panel')
- assert.ok(x.nodes(today).includes(select))
- assert.ok(x.nodes(today).includes(byData(x,'weather-play')))
+ const theatre=x.find(n=>n.props.id==='settings-panel-theatre')
+ assert.ok(theatre,'missing Theatre settings panel')
+ assert.ok(!x.nodes(today).includes(select))
+ assert.ok(x.nodes(theatre).includes(select))
+ assert.ok(x.nodes(theatre).includes(byData(x,'weather-play')))
  assert.deepEqual(select.options.map(n=>String(n.value)).filter(k=>/^\d+$/.test(k)).map(Number).sort((a,b)=>a-b),allCodes)
  await preview(x,73)
  await preview(x,97)

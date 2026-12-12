@@ -27,6 +27,7 @@ type Renderer = {
  stepPhysicsExtras(state:State,skin:unknown,pose:string,dt:number):void
  triggerPracticeKey(state:State,skin:unknown,cap:string,badge:string):boolean
  triggerRhythmTap(state:State):void
+ triggerNeutralKeyBadge(state:State,badge:string):void
  clearPracticeKey(state:State):void
  triggerMouseClick(state:State,skin:unknown,right:boolean):void
 }
@@ -118,11 +119,12 @@ function draw(now:number,first=false){
  state.blinkProgress=Math.max(m.blink,naturalBlink,q.blink)
  const skin=selected.value.skin
  const beat=Math.floor(t*5.5)
- if(props.pose==='type'&&props.nativeTyping){
+ if(props.keyActive&&(props.nativeTyping||props.practiceKey)){
   if(consumedKeySerial!==props.keySerial){
    consumedKeySerial=props.keySerial
    const key=props.practiceKey
-   if(!key||!renderer.triggerPracticeKey(state,skin,key.cap,key.badge))renderer.triggerRhythmTap(state)
+   if(!key)renderer.triggerRhythmTap(state)
+   else if(!renderer.triggerPracticeKey(state,skin,key.cap,key.badge))renderer.triggerNeutralKeyBadge(state,key.badge)
   }
  }else if(props.pose==='type'&&pattern!==beat){renderer.triggerRhythmTap(state);pattern=beat}
  if(props.pose==='pounce'&&pattern<0){renderer.triggerMouseClick(state,skin,false);pattern=0}

@@ -6072,6 +6072,12 @@
     state.earTwitch = left ? -0.65 : 0.65;
   }
 
+  function triggerNeutralKeyBadge(state, badge) {
+    triggerRhythmTap(state);
+    const paw = state._rhythmLeft ? state.leftPaw : state.rightPaw;
+    spawnBadge(state, badge, paw.x, paw.y - 10);
+  }
+
   function triggerMouseClick(state, skin, isRight) {
     state.mousePress = 1.0;
     if (isRight) state.mousePressRight = 1.0;
@@ -9159,6 +9165,7 @@
     triggerPracticeKey,
     clearPracticeKey,
     triggerRhythmTap,
+    triggerNeutralKeyBadge,
     triggerMouseClick,
     spawnBadge,
     mapKeyboardEventToCap,

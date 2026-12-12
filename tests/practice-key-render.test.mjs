@@ -26,3 +26,13 @@ test('global rhythm taps alternate paws without a character badge or randomly se
  assert.equal(Object.keys(st.keyGlow).length,0)
  assert.equal(st.floatingBadges.length,0)
 })
+test('private fallback uses an in-canvas star with no physical key glow',()=>{
+ const st=api.createDefaultState()
+ api.triggerPracticeKey(st,skin,'Q','q')
+ api.clearPracticeKey(st)
+ api.triggerNeutralKeyBadge(st,'*')
+ assert.equal(st.floatingBadges.length,1)
+ assert.equal(st.floatingBadges[0].label,'*')
+ assert.ok(st.leftPawActive||st.rightPawActive)
+ assert.equal(Object.keys(st.keyGlow).length,0)
+})

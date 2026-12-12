@@ -134,7 +134,7 @@ async fn foreground_icon(window: WebviewWindow) -> Option<foreground_icons::Fore
 
 use geometry::Area;
 use tauri::{
-    menu::{Menu, MenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem},
     tray::TrayIconBuilder,
     Emitter, Manager, WebviewWindow, WebviewWindowBuilder, WebviewUrl, PhysicalPosition, PhysicalSize,
 };
@@ -222,6 +222,69 @@ fn settings(main:&WebviewWindow)->tauri::Result<()> {
     panel.set_focus()
 }
 
+mod mouse_passthrough;
+use mouse_passthrough::PassThrough;
+
+type MousePassThroughState = std::sync::Mutex<(PassThrough, Option<CheckMenuItem<tauri::Wry>>)>;
+const MOUSE_PASSTHROUGH_EVENT: &str = "mouse-passthrough-changed";
+
+#[cfg(windows)]
+fn apply_mouse_passthrough(window: &WebviewWindow, enabled: bool) -> Result<(), String> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongW, GWL_EXSTYLE, WS_EX_TRANSPARENT,
+    };
+    let hwnd = window.hwnd().map_err(|error| error.to_string())?;
+    window.set_ignore_cursor_events(enabled).map_err(|error| error.to_string())?;
+    // Check the native style because Tauri's dispatcher does not return Tao's result.
+    let style = unsafe { GetWindowLongW(hwnd.0, GWL_EXSTYLE) } as u32;
+    if (style & WS_EX_TRANSPARENT != 0) != enabled {
+        return Err("The Windows click-through setting could not be applied".into());
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn apply_mouse_passthrough(_window: &WebviewWindow, _enabled: bool) -> Result<(), String> {
+    Err("Desktop click-through is only available on Windows".into())
+}
+
+fn set_mouse_passthrough(main: &WebviewWindow, enabled: bool) -> Result<bool, String> {
+    let shared = main.state::<MousePassThroughState>();
+    let (changed, menu, actual) = {
+        let mut guard = shared.lock().map_err(|error| error.to_string())?;
+        let (state, menu) = &mut *guard;
+        let changed = state.set(enabled, |ignore| apply_mouse_passthrough(main, ignore));
+        (changed, menu.clone(), state.enabled)
+    };
+    // A native check item toggles itself on click, even if application fails.
+    if let Some(menu) = menu {
+        let _ = menu.set_checked(actual);
+    }
+    if changed? {
+        let _ = main.emit_to("main", MOUSE_PASSTHROUGH_EVENT, actual);
+    }
+    Ok(actual)
+}
+
+#[tauri::command]
+fn mouse_passthrough_get(window: WebviewWindow) -> Result<bool, String> {
+    if !matches!(window.label(), "main" | "settings") {
+        return Err("Unsupported mouse click-through caller".into());
+    }
+    window.state::<MousePassThroughState>().lock()
+        .map(|state| state.0.enabled)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn mouse_passthrough_set(window: WebviewWindow, enabled: bool) -> Result<bool, String> {
+    if !matches!(window.label(), "main" | "settings") {
+        return Err("Unsupported mouse click-through caller".into());
+    }
+    let main = window.get_webview_window("main").ok_or("Desktop pet window unavailable")?;
+    set_mouse_passthrough(&main, enabled)
+}
+
 #[tauri::command]
 async fn window_control(window: WebviewWindow, action: String) -> Result<(), String> {
     let result = match (window.label(),action.as_str()) {
@@ -238,8 +301,10 @@ fn main() {
     tauri::Builder::default()
         .manage(ContextGate::default())
         .manage(IconGate::default())
+        .manage(MousePassThroughState::default())
         .invoke_handler(tauri::generate_handler![idle_ms, window_control, compact_layout, context_set, context_enabled, context_cue, context_current_cue,
             foreground_icons_set, foreground_icons_enabled, foreground_icon,
+            mouse_passthrough_get, mouse_passthrough_set,
             keyboard_activity::keyboard_activity_set, keyboard_activity::keyboard_activity_take,
             keyboard_activity::keyboard_activity_enabled, keyboard_activity::keyboard_shortcut_take,
             keyboard_activity::keyboard_privacy_set, keyboard_activity::keyboard_visual_take])
@@ -247,7 +312,12 @@ fn main() {
             let show = MenuItem::with_id(app, "show", "显示 Personal Pet", true, None::<&str>)?;
             let hide = MenuItem::with_id(app, "hide", "隐藏", true, None::<&str>)?;
             let exit = MenuItem::with_id(app, "exit", "退出 Personal Pet", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show, &hide, &exit])?;
+            let settings_entry = MenuItem::with_id(app, "settings", "设置", true, None::<&str>)?;
+            let click_through = CheckMenuItem::with_id(
+                app, "mouse-passthrough", "鼠标穿透", cfg!(windows), false, None::<&str>,
+            )?;
+            let restore = MenuItem::with_id(app, "restore-interaction", "显示并恢复互动", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show, &hide, &settings_entry, &click_through, &restore, &exit])?;
             let icon = app.default_window_icon().expect("bundled icon").clone();
             TrayIconBuilder::new()
                 .tooltip("Personal Pet")
@@ -263,11 +333,25 @@ fn main() {
                         match event.id.as_ref() {
                             "show" => { let _ = set_hidden(&window, false); }
                             "hide" => { let _ = set_hidden(&window, true); }
+                            "settings" => { let _ = settings(&window); }
+                            "mouse-passthrough" => {
+                                if let Ok(enabled) = mouse_passthrough_get(window.clone()) {
+                                    let _ = set_mouse_passthrough(&window, !enabled);
+                                }
+                            }
+                            "restore-interaction" => {
+                                let _ = set_mouse_passthrough(&window, false);
+                                let _ = set_hidden(&window, false);
+                            }
                             _ => {}
                         }
                     }
                 })
                 .build(app)?;
+            let shared = app.state::<MousePassThroughState>();
+            let mut guard = shared.lock().expect("click-through state");
+            guard.0.tray_ready = true;
+            guard.1 = Some(click_through);
             Ok(())
         })
         .run(tauri::generate_context!())
