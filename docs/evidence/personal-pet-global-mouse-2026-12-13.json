@@ -1,0 +1,16 @@
+{
+  "binarySHA256": "16698DC6E07C0FDFB493091F77F6071827731F0B0523F271C7C7090D17E7B72B",
+  "running": true,
+  "profilePreserved": true,
+  "source": "02cfbac with verified local fixes",
+  "nativeCrossWindow": {
+    "nativeWebView2": true,
+    "distinctOwnedForeground": true,
+    "defaultOff": true,
+    "sharedRevoke": true,
+    "stages": [
+      "move"
+    ],
+    "actions": 0
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "nativeWebView2": true,
+  "isolatedAppIdentity": true,
+  "log": [
+    "keyboard only",
+    "both",
+    "both survive settings reopen",
+    "disable mouse keeps keys",
+    "disable keys keeps mouse",
+    "skin/autoplay survive close and are on disk"
+  ],
+  "persisted": [
+    "shorthair",
+    "true"
+  ],
+  "realExternalInputNotTested": true
+}

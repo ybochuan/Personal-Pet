@@ -73,7 +73,7 @@ test('neutral head is clipped just beyond midline, not the transparent canvas pa
       const depth=inward(dockLayout(dock,[m],scale))
       const peek=inward(dockLayout(dockIntent(dock,'peek'),[m],scale))
       assert.ok(depth>0 && depth<=artWidth*3/360)
-      assert.ok(peek>depth+artWidth*16/360 && peek<artWidth*46/360)
+      assert.equal(peek,depth,'the clickable canvas stays still; the face slides inside it')
     }
   }
 })

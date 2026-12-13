@@ -11,6 +11,8 @@ export function usePetLayout(native:boolean, panel:boolean, target:Ref<HTMLButto
   const positionKey=native?'lancompanion-compact-position':'lancompanion-preview-position'
   const key='personal-pet:edge-dock'
   const dock=ref<EdgeDock|null>(null),dockShift=ref(0)
+  const dockExit=ref<{progress:number;side:EdgeDock['side']}>()
+  let exitFrame=0
   let at:Point|null=null,freeAt:Point|null=null,dpi=1,busy=false,disposed=false
   const grab=ref<PetGrab>();let flightFrame=0,landTimer=0
   let monitors:EdgeMonitor[]=[], monitorVersion=0, monitorTimer=0
@@ -40,7 +42,8 @@ export function usePetLayout(native:boolean, panel:boolean, target:Ref<HTMLButto
     freeAt=point;write(positionKey,point)
   }
   function clearDock(){
-    dock.value=null;dockShift.value=0;write(key,null)
+    if(exitFrame)window.cancelAnimationFrame(exitFrame)
+    exitFrame=0;dockExit.value=undefined;dock.value=null;dockShift.value=0;write(key,null)
     window.clearTimeout(monitorTimer);monitorTimer=0
   }
   function recallDock(){
@@ -48,8 +51,33 @@ export function usePetLayout(native:boolean, panel:boolean, target:Ref<HTMLButto
     if(!dock.value)return
     clearDock();void place(freeAt)
   }
+  function finishDockExit(){
+    if(!dockExit.value)return
+    clearDock()
+    if(at)rememberFree(at)
+  }
+  function walkOutDock(){
+    if(!dock.value||dockExit.value)return
+    if(!at){recallDock();return}
+    const from=dockShift.value,side=dock.value.side,started=performance.now()
+    dockExit.value={side,progress:0}
+    if(!from||window.matchMedia('(prefers-reduced-motion: reduce)').matches){finishDockExit();return}
+    function step(now:number){
+      exitFrame=0
+      if(disposed||!dockExit.value)return
+      const progress=Math.max(0,Math.min(1,(now-started)/880))
+      if(progress>=1){finishDockExit();return}
+      // Walk the artwork inside its existing window on the same screen. No
+      // Win32 reposition loop and no jump back to an old monitor or location.
+      const travel=progress*progress*(3-2*progress)
+      dockShift.value=from*(1-travel)
+      dockExit.value={side,progress}
+      exitFrame=window.requestAnimationFrame(step)
+    }
+    exitFrame=window.requestAnimationFrame(step)
+  }
   function fitDock(move:boolean){
-    if(!dock.value)return
+    if(!dock.value||dockExit.value)return
     const fit=dockLayout(dock.value,monitors,scale.value)
     if(!fit){recallDock();return}
     dockShift.value=fit.shiftX
@@ -75,8 +103,8 @@ export function usePetLayout(native:boolean, panel:boolean, target:Ref<HTMLButto
       scheduleTopologyCheck()
     },3500)
   }
-  function peekDock(){dock.value=dockIntent(dock.value,'peek');fitDock(false)}
-  function leaveDock(){dock.value=dockIntent(dock.value,'leave');fitDock(false)}
+  function peekDock(){if(dockExit.value)return;dock.value=dockIntent(dock.value,'peek');fitDock(false)}
+  function leaveDock(){if(dockExit.value)return;dock.value=dockIntent(dock.value,'leave');fitDock(false)}
   // Serialize moves. Docking is decided from the final native rectangle,
   // never from a requested point, an intermediate drag, or a cancelled release.
   async function place(point:Point|null,save=true,dropFrom?:Point) {
@@ -204,6 +232,7 @@ export function usePetLayout(native:boolean, panel:boolean, target:Ref<HTMLButto
     return skip
   }
   watch(scale,n=>{
+    if(dockExit.value)finishDockExit()
     write('lancompanion-size',n)
     if(compact){
       if(dock.value){fitDock(false);const fit=dock.value&&dockLayout(dock.value,monitors,n);if(fit)void place(fit.at,false)}
@@ -222,8 +251,8 @@ export function usePetLayout(native:boolean, panel:boolean, target:Ref<HTMLButto
   })
   watch(target,()=>void nextTick(contain))
   onUnmounted(()=>{
-    disposed=true;cancelGrab();window.clearTimeout(monitorTimer)
+    disposed=true;cancelGrab();window.clearTimeout(monitorTimer);if(exitFrame)window.cancelAnimationFrame(exitFrame)
     window.removeEventListener('resize',contain);window.removeEventListener('resize',refreshMonitors)
   })
-  return {scale,offset,dragging,grab,cancelGrab,menu,begin,travel,end,resetPosition,ignoreClick,dock,dockShift,peekDock,leaveDock,recallDock}
+  return {scale,offset,dragging,grab,cancelGrab,menu,begin,travel,end,resetPosition,ignoreClick,dock,dockShift,peekDock,leaveDock,recallDock,walkOutDock,dockExit,finishDockExit}
 }

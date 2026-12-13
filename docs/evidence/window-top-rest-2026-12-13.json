@@ -1,0 +1,34 @@
+{
+  "nodePassed": 443,
+  "rustPassed": 116,
+  "rustIgnored": 1,
+  "productionWebBuild": true,
+  "edge": [
+    {
+      "reducedMotion": false,
+      "canvasSize": {
+        "width": 164.328125,
+        "height": 146.0625
+      },
+      "feetPlanted": true,
+      "observedBlink": true,
+      "previewExpired": true
+    },
+    {
+      "reducedMotion": true,
+      "canvasSize": {
+        "width": 164.328125,
+        "height": 146.0625
+      },
+      "feetPlanted": true,
+      "observedBlink": false,
+      "previewExpired": true
+    }
+  ],
+  "native": {
+    "candidateDefaultOn": true,
+    "fixtureAcquiredForeground": false,
+    "realDesktopPerchVerified": false,
+    "note": "Isolated fixture could not hold foreground focus. No synthetic user input."
+  }
+}

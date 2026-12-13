@@ -1,7 +1,7 @@
 import type {WindowFrame} from './window-choreography.ts'
 
 export type WindowEdgeCue={
-  kind:'yield'|'perch'|'release'
+  kind:'yield'|'perch'|'release'|'notice'|'top'
   side:'left'|'right'
   contact?:{u:number;v:number}
   strength?:'soft'|'firm'
@@ -25,6 +25,8 @@ function reachable({contact,side}:WindowEdgeCue){
 }
 
 export function windowEdgeDurationMs(cue:WindowEdgeCue){
+  if(cue.kind==='notice')return 730
+  if(cue.kind==='top')return cue.contact&&cue.contact.v>=225/320&&cue.contact.v<=272/320?Infinity:0
   if(cue.kind==='yield')return lengths.yield
   if(reachable(cue))return lengths[cue.kind]
   return cue.kind==='perch'?lengths.yield:0
@@ -61,6 +63,32 @@ export function windowEdgeFrame(cue:WindowEdgeCue,ageMs:number,reduced=false):Wi
   const near=dir>0?cat.rightPaw:cat.leftPaw
   const look=pulse(0,110,duration-275,duration-65)
   let stage:string
+  if(cue.kind==='top'&&cue.contact){
+    const settle=reduced?1:ease(ageMs,30,490)
+    const blinkAt=reduced?0:ageMs%5100
+    const blink=ease(blinkAt,2390,2480)*(1-ease(blinkAt,2510,2730))
+    const y=cue.contact.v*320,rigOffsetY=(y-248)*settle
+    cat.lieIntensity=.76*settle
+    cat.headPitch=.24*settle-.14*blink
+    cat.headOffsetY=3*settle
+    cat.eyeGazeY=.48*(1-settle)+.14
+    cat.earTwitch=reduced?0:2.2*ease(ageMs,90,150)*(1-ease(ageMs,190,360))
+    cat.blinkProgress=blink
+    cat.tailFlickY=reduced?0:3*Math.sin(ageMs/530)*settle
+    const x=cue.contact.u*360
+    cat.leftPaw={x:164+(x-22-164)*settle,y:235+(y-235)*(reduced?1:ease(ageMs,62,352))-rigOffsetY}
+    cat.rightPaw={x:204+(x+22-204)*settle,y:235+(y-235)*(reduced?1:ease(ageMs,122,424))-rigOffsetY}
+    cat.leftPawActive=cat.rightPawActive=true
+    return {cat,stage:settle<1?'top-settle':'top-rest',prop:null,rigOffsetY,weight:reduced?1:ease(ageMs,0,100)}
+  }
+  if(cue.kind==='notice'){
+    const notice=pulse(0,140,440,730)
+    cat.earTwitch=dir*4*pulse(5,95,180,400)
+    cat.eyeGazeX=dir*.85*notice
+    cat.headYaw=dir*.44*notice
+    cat.headTilt=dir*.11*notice
+    return {cat,stage:'notice',prop:null,weight:1}
+  }
   if(!point){
     // Fold the wrist against the chest before leaning away. The small second
     // look goes towards the edge, without putting the paw back in its path.

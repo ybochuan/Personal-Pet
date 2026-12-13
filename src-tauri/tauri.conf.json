@@ -2,7 +2,7 @@
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Personal Pet",
   "mainBinaryName": "Personal Pet",
-  "version": "1.2.0-beta.6.7",
+  "version": "1.2.0-beta.6.8",
   "identifier": "app.lancompanion.beta3preview",
   "build": {
     "beforeDevCommand": "npm run dev",

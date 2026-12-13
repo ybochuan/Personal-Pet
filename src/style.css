@@ -191,5 +191,5 @@ main:not(.compact) .layout aside :is(button,input,select,summary){min-height:32p
 }
 main.compact.docked{overflow:clip;isolation:isolate}
 main.compact.docked .scene{overflow:visible}
-main.compact.docked #pet{transition:translate 160ms ease-out}
+main.compact.docked:not(.dockWalking) #pet{transition:translate 160ms ease-out}
 main.compact.windowTucked{visibility:hidden;pointer-events:none}

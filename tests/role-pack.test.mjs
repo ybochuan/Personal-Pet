@@ -114,18 +114,19 @@ test('dual-window round trip keeps a stable selection and accepts only original 
   assert.equal(receiveSkin({...valid,events:['copy']},applied),'black')
 })
 
-test('both vendored originals resolve unchanged; imported colors never alter geometry, artwork or event rules',()=>{
+test('built-ins preserve vendor geometry; imported colors never alter geometry, artwork or event rules',()=>{
   for(const base of ['black','shorthair']){
     const original=JSON.parse(bases[base])
     const expected=spec.resolveSkin(original)
-    assert.deepEqual(resolveSkinChoice(base,bases,raw=>raw),{id:base,skin:original})
+    const builtIn=base==='black'?{...original,palette:{...original.palette,paws:'#FFF8ED',hindPaw:'#FFF8ED'}}:original
+    assert.deepEqual(resolveSkinChoice(base,bases,raw=>raw),{id:base,skin:builtIn})
     const applied=resolveSkinChoice({...valid,base},bases,spec.resolveSkin)
     assert.equal(applied.id,'local-mist')
     assert.deepEqual(applied.skin.palette.body,spec.parseHexColor('#547D79'))
     assert.deepEqual(applied.skin.marks,expected.marks)
     assert.deepEqual(applied.skin.shape,expected.shape)
     assert.deepEqual(applied.skin.partTextures,expected.partTextures)
-    assert.deepEqual(resolveSkinChoice(base,bases,spec.resolveSkin).skin.palette,expected.palette)
+    assert.deepEqual(resolveSkinChoice(base,bases,spec.resolveSkin).skin.palette,spec.resolveSkin(builtIn).palette)
     const state=window.KuroRenderer.createDefaultState()
     window.KuroRenderer.stepPhysicsExtras(state,applied.skin,'typing',1/30)
     assert.ok(Number.isFinite(state.time))
@@ -133,11 +134,23 @@ test('both vendored originals resolve unchanged; imported colors never alter geo
 })
 
 test('invalid optional skin or resolver failure falls back to the original black cat',()=>{
-  const fallback={id:'black',skin:JSON.parse(bases.black)}
+  const black=JSON.parse(bases.black)
+  const fallback={id:'black',skin:{...black,palette:{...black.palette,paws:'#FFF8ED',hindPaw:'#FFF8ED'}}}
   assert.deepEqual(resolveSkinChoice({...valid,script:'x'},bases,raw=>raw),fallback)
   const failOptional=raw=>{
     if(raw.palette.body==='#547D79')throw Error('optional rejected')
     return raw
   }
   assert.deepEqual(resolveSkinChoice(valid,bases,failOptional),fallback)
+})
+
+test('only the built-in black cat paints the front and back paw tips ivory',()=>{
+  const black=resolveSkinChoice('black',bases,spec.resolveSkin).skin
+  const original=spec.resolveSkin(JSON.parse(bases.black))
+  assert.deepEqual(black.palette.paws,spec.parseHexColor('#FFF8ED'))
+  assert.deepEqual(black.palette.hindPaw,black.palette.paws)
+  assert.deepEqual(black.palette.legs,original.palette.legs)
+  assert.deepEqual(black.palette.body,original.palette.body)
+  const custom=resolveSkinChoice({...valid,base:'black',palette:{body:'#1A1A1A',paws:'#CC88FF'}},bases,spec.resolveSkin).skin
+  assert.deepEqual(custom.palette.paws,spec.parseHexColor('#CC88FF'))
 })

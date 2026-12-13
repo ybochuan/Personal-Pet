@@ -1,0 +1,34 @@
+{
+  "Node": 451,
+  "Rust": 117,
+  "RustIgnored": 1,
+  "dockEdgeFrames": 384,
+  "walkEdgeSequences": 36,
+  "walkMeasuredMaxBackwardPx": 0.0,
+  "walkMaxTailPopPixels": 0.0,
+  "walkMaxBlinkAtEnd": 0.0,
+  "perchDpr": 1.5,
+  "perchPreview": [
+    {
+      "reducedMotion": false,
+      "canvasSize": {
+        "width": 164.328125,
+        "height": 146.0625
+      },
+      "feetPlanted": true,
+      "observedBlink": true,
+      "previewExpired": true
+    },
+    {
+      "reducedMotion": true,
+      "canvasSize": {
+        "width": 164.328125,
+        "height": 146.0625
+      },
+      "feetPlanted": true,
+      "observedBlink": false,
+      "previewExpired": true
+    }
+  ],
+  "nativeDesktopInteractive": false
+}

@@ -5,6 +5,7 @@ export type MouseBeat = {
   start:number; at:number; x:number; y:number; buttons:number
   left:Button; right:Button
   perch?:{at:number;x:number;y:number}
+  wheel?:{at:number;direction:number}
 }
 type Point = {x:number;y:number}
 const clamp=(n:number)=>Math.min(1,Math.max(0,n))
@@ -34,6 +35,20 @@ export function mouseBeat(prev:MouseBeat|undefined,x:number,y:number,buttons:num
     buttons:buttons&3,left:edge(prev?.left,1),right:edge(prev?.right,2),perch}
 }
 
+// The host sends only quantized directions, held/pressed bits, and wheel direction.
+export function globalMouseBeat(prev:MouseBeat|undefined,raw:unknown,now:number):MouseBeat|undefined{
+  if(!Array.isArray(raw)||raw.length!==5||!Number.isFinite(now))return
+  const [x,y,held,pressed,wheel]=raw
+  const bounded=(n:unknown,min:number,max:number)=>typeof n==='number'&&Number.isInteger(n)&&n>=min&&n<=max
+  if(!bounded(x,-8,8)||!bounded(y,-8,8)||!bounded(held,0,3)||!bounded(pressed,0,3)||!bounded(wheel,-1,1))return
+  const release=pressed&~held
+  const contact=mouseBeat(prev,x/8,y/8,held|pressed,now)
+  const sample=release?mouseBeat(contact,x/8,y/8,held,now):contact
+  sample.perch=undefined // A far pointer is never treated as hovering over the cat.
+  sample.wheel=wheel?{at:now,direction:wheel}:prev?.wheel&&now-prev.wheel.at<360?prev.wheel:undefined
+  return sample
+}
+
 const hoverReach=(elapsed:number)=>ease((elapsed-28)/172)
 function press(b:Button,start:number,now:number,still:boolean){
   if(!Number.isFinite(b.down))return {reach:0,depth:0,lift:0}
@@ -51,6 +66,7 @@ export function animateMouse(sample:MouseBeat,now:number,dt:number,still:boolean
   const age=sample.buttons?0:Math.max(0,now-sample.at)
   const l=press(sample.left,sample.start,now,still), r=press(sample.right,sample.start,now,still)
   const depth=Math.max(l.depth,r.depth)
+  const wheel=sample.wheel ? sample.wheel.direction*pulse(now-sample.wheel.at,0,110,150,355) : 0
   const easeIn=hoverReach(now-sample.start)
   const reach=still?1:Math.max(easeIn,l.reach,r.reach)*(1-ease((age-(mousePropMs-580))/265))
   const fade=still?1:ease((now-sample.start)/95)*(1-ease((age-(mousePropMs-260))/260))
@@ -75,7 +91,7 @@ export function animateMouse(sample:MouseBeat,now:number,dt:number,still:boolean
   const side=(sample.perch?.x??sample.x)<0?-1:1
   return {
     attention,
-    headNod:still?0:(2.4*l.depth-.35*l.lift*(1-depth)-4.8*flinch+nose),
+    headNod:still?0:(2.4*l.depth-.35*l.lift*(1-depth)-4.8*flinch+nose-3.3*wheel),
     earTwitch:still||!ears?0:side*ears,
     pupilBoost:still?0:.18*glance+.24*pulse(rightTime,44,118,195,380),
     mouseOffsetX:x,mouseOffsetY:y,mouseOpacity:fade,

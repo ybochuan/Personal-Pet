@@ -76,6 +76,39 @@ impl ContactFrame {
         f64::from(bottom) - f64::from(top) >= 8. * self.scale
     }
 
+    pub(crate) fn attention_side(self) -> Option<&'static str> {
+        if !self.valid() || self.maximized || !self.projected() { return None; }
+        [Side::Left,Side::Right].into_iter()
+            .filter(|&side| (self.work[0]+1..self.work[2]).contains(&self.x(side))
+                && (0. ..=64.*self.scale).contains(&self.gap(side)))
+            .min_by(|&a,&b| self.gap(a).total_cmp(&self.gap(b)))
+            .map(Side::name)
+    }
+
+    pub(crate) fn top_support(self) -> Option<ContactPoint> {
+        if !self.valid() || !self.precise || self.maximized { return None; }
+        let [l,t,r,b]=self.canvas.map(f64::from);
+        let [x,y,u,_]=self.bounds;
+        let [wl,wt,wr,wb]=self.work;
+        if y <= wt || y >= wb { return None; }
+        // Both paw pads must land on the visible segment (not the corner or a monitor seam).
+        let sx=|stage:f64| l+(r-l)*stage/360.;
+        let v=(f64::from(y)-t)/(b-t);
+        let pad=4.*self.scale;
+        ((225./320. ..=272./320.).contains(&v)
+            && sx(162.) >= f64::from(x.max(wl))+pad
+            && sx(206.) <= f64::from(u.min(wr))-pad)
+            .then_some(ContactPoint{u:184./360.,v})
+    }
+
+    pub(crate) fn obstructs_top(self) -> bool {
+        let [l,t,r,b] = self.canvas.map(f64::from);
+        let [x,y,u,v] = self.bounds.map(f64::from);
+        let center=l+(r-l)*184./360.;
+        let feet=t+(b-t)*272./320.;
+        x<=center && center<u && y<=feet && feet<v
+    }
+
     fn x(self, side: Side) -> i32 {
         match side { Side::Left => self.bounds[2], Side::Right => self.bounds[0] }
     }
@@ -123,6 +156,40 @@ impl ContactFrame {
         if hi < lo { return None; }
         let v = (218_f64 / 320.).clamp(lo, hi);
         Some(ContactPoint { u, v })
+    }
+}
+
+#[derive(Default)]
+pub struct TopRest {
+    stable: Option<(u64,u64,ContactFrame)>,
+    active: bool,
+}
+impl TopRest {
+    pub(crate) fn is_candidate(&self) -> bool { self.stable.is_some() }
+    pub(crate) fn update(&mut self,now:u64, sample:Option<ContactFrame>)->Option<ContactEvent>{
+        let matched=sample.and_then(|f|f.top_support().map(|p|(f,p)));
+        let Some((f,p))=matched else{
+            self.stable=None;
+            return self.clear();
+        };
+        let old=self.stable;
+        let unchanged=old.is_some_and(|(_,last,previous)|now.saturating_sub(last)<=550
+            && f.same_space(previous) && (f.bounds==previous.bounds
+                || self.active && f.bounds[1]==previous.bounds[1] && !f.jumped(previous)));
+        if !unchanged {
+            self.stable=Some((now,now,f));
+            return self.clear();
+        }
+        let since=old.unwrap().0;
+        self.stable=Some((since,now,f));
+        if now.saturating_sub(since)<SETTLE_MS { return None; }
+        self.active=true;
+        Some(ContactEvent{kind:"top",side:Some("right"),contact:Some(p),strength:"soft"})
+    }
+    fn clear(&mut self)->Option<ContactEvent>{
+        std::mem::take(&mut self.active).then_some(ContactEvent{
+            kind:"clear",side:None,contact:None,strength:"soft",
+        })
     }
 }
 
@@ -433,5 +500,47 @@ mod tests {
         assert_eq!(tick(&mut t, 315, left(360)), Some("perch"));
         assert_eq!(tick(&mut t, 390, other), Some("clear"));
         assert!(!t.nearby());
+    }
+}#[cfg(test)]
+mod top_rest_regression {
+    use super::*;
+    fn frame(top:i32)->ContactFrame {
+        ContactFrame{key:42,bounds:[170,top,860,650],work:[0,0,1280,720],
+        body:[369,252,415,325],canvas:[300,200,480,360],scale:1.,precise:true,maximized:false}
+    }
+    #[test]
+    fn support_is_inside_both_real_paws_and_never_on_a_maximized_frame(){
+        assert_eq!(frame(320).top_support().unwrap().v,0.75);
+        assert!(ContactFrame{bounds:[391,320,860,650],..frame(320)}.top_support().is_none());
+        assert!(ContactFrame{maximized:true,..frame(320)}.top_support().is_none());
+        assert!(ContactFrame{precise:false,..frame(320)}.top_support().is_none());
+    }
+    #[test]
+    fn a_supported_top_rest_does_not_pop_when_a_side_is_resized(){
+        let mut t=TopRest::default();
+        t.update(0,Some(frame(320)));
+        assert_eq!(t.update(240,Some(frame(320))).unwrap().kind,"top");
+        let resize=ContactFrame{bounds:[165,320,855,660],..frame(320)};
+        assert_eq!(t.update(315,Some(resize)).unwrap().kind,"top");
+        let loses_one_paw=ContactFrame{bounds:[391,320,855,660],..frame(320)};
+        assert_eq!(t.update(390,Some(loses_one_paw)).unwrap().kind,"clear");
+    }
+    #[test]
+    fn placement_has_to_settle_and_loses_support_on_motion_or_window_switch(){
+        let mut t=TopRest::default();
+        for n in [0,75,150]{assert_eq!(t.update(n,Some(frame(320))).map(|e|e.kind),None)}
+        assert_eq!(t.update(225,Some(frame(320))).unwrap().kind,"top");
+        assert_eq!(t.update(300,Some(frame(320))).unwrap().kind,"top");
+        assert_eq!(t.update(375,Some(frame(325))).unwrap().kind,"clear");
+        assert!(t.update(450,Some(ContactFrame{key:43,..frame(325)})).is_none());
+        assert_eq!(t.update(680,Some(ContactFrame{key:43,..frame(325)})).unwrap().kind,"top");
+        assert_eq!(t.update(750,None).unwrap().kind,"clear");
+    }
+    #[test]
+    fn notice_has_a_wider_radius_than_contact_but_does_not_cross_the_screen_seam(){
+        let f=ContactFrame{bounds:[0,200,321,640],..frame(320)};
+        assert!(f.edge(None).is_none());
+        assert_eq!(f.attention_side(),Some("left"));
+        assert_eq!(ContactFrame{bounds:[0,4,321,60],..f}.attention_side(),None);
     }
 }

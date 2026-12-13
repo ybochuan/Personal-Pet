@@ -34,10 +34,20 @@ export function grabFrame(phase:GrabPhase,age:number,direction:number,reduced:bo
  const soar=takeoff*(1-smooth((age-170)/(FLICK_MS-170)))
  const plant=phase==='land'&&!reduced?smooth(age/55)*(1-smooth((age-135)/210)):0
  const lag=phase==='held'&&!reduced?Math.sin(age/82)*lift*Math.exp(-age/480):0
+ const held=phase==='held'
+ const sway=held&&!reduced?Math.sin(age/103)*Math.exp(-age/490):0
+ const trail=held&&!reduced?Math.sin(Math.max(0,age-72)/121)*Math.exp(-age/650):0
  const reaching=25*soar
  // Keep the supporting pads in rig space while the shoulders absorb the landing.
  const active=lift>.04||phase==='flick'||phase==='land'&&!reduced&&age<345
  return {
+   // The seated rig keeps the hips fixed. Use the renderer's suspended rig
+   // for the grip only; below .22 it fades the entire silhouette.
+   scruffDrag:held?.22+.78*lift:0,isScruffDragging:held,
+   scruffHoldTime:held?(reduced?.25:Math.min(age/1000,.25)):0,
+   scruffSwing:held?side*(.10+.33*sway):0,
+   scruffSwingY:held?-.30*sway:0,
+   scruffTailSwing:held?-.17+side*.35*trail:0,
    headPitch:.16*lift-.16*soar+.24*plant,headTilt:-side*.12*lift+side*.16*soar,
    headOffsetY:-10*lift-7*soar+4*plant,pupilScale:1+.20*soar,
    bodyTilt:side*(.05*lift+.12*soar-.035*plant),earFold:.20*lift+.23*soar+.14*plant,

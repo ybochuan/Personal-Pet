@@ -1,7 +1,7 @@
-//! Session permission and strictly semantic, rate-limited edge bridge.
+//! Local window-interaction preference and strictly semantic, rate-limited edge bridge.
 use tauri::{Emitter, Manager, WebviewWindow};
 use std::sync::Mutex;
-use crate::window_contact::{ContactFrame, ContactTracker};
+use crate::window_contact::{ContactFrame, ContactTracker, TopRest, ContactEvent};
 
 #[derive(Default)]
 pub struct Gate {
@@ -11,6 +11,9 @@ pub struct Gate {
     hot: bool,
     covered: bool,
     tracker: ContactTracker,
+    top: TopRest,
+    attention: Option<(u64, &'static str)>,
+    last_notice: Option<u64>,
 }
 pub type EdgeState = Mutex<Gate>;
 
@@ -40,6 +43,17 @@ pub(crate) fn enabled(window: &WebviewWindow) -> bool {
     window.state::<EdgeState>().lock().is_ok_and(|g| g.enabled)
 }
 
+fn preference_path(window:&WebviewWindow)->Option<std::path::PathBuf>{
+    Some(window.path().app_config_dir().ok()?.join("window-interaction"))
+}
+
+pub(crate) fn initialize(window:&WebviewWindow){
+    if !cfg!(windows) {return;}
+    let saved=preference_path(window).and_then(|p|std::fs::read(p).ok());
+    let enabled=saved.as_deref()!=Some(b"off");
+    set(window,enabled);
+}
+
 fn set(window: &WebviewWindow, enabled: bool) -> bool {
     let shared = window.state::<EdgeState>();
     let Ok(mut state) = shared.lock() else { return false };
@@ -62,8 +76,19 @@ fn set(window: &WebviewWindow, enabled: bool) -> bool {
     enabled
 }
 
-pub(crate) fn revoke(window: &WebviewWindow) {
-    if enabled(window) { set(window, false); }
+pub(crate) fn pause(window: &WebviewWindow) {
+    let shared=window.state::<EdgeState>();
+    if let Ok(mut state)=shared.lock(){
+        *state=Gate{enabled:state.enabled,epoch:state.epoch.wrapping_add(1),..Gate::default()};
+    }
+    let _=crate::apply_window_cover(window,false);
+}
+
+#[tauri::command]
+pub fn window_edges_suspend(window:WebviewWindow) {
+    if window.label()=="main" && enabled(&window) {
+        pause(&window);
+    }
 }
 
 #[tauri::command]
@@ -73,12 +98,15 @@ pub fn window_edges_enabled(window: WebviewWindow) -> bool {
 
 #[tauri::command]
 pub async fn window_edges_set(window: WebviewWindow, on: bool) -> bool {
-    if !matches!(window.label(), "main" | "settings") { return false; }
-    if on && (!cfg!(windows) || window.label() != "settings"
-        || !window.is_visible().unwrap_or(false) || !window.is_focused().unwrap_or(false)
+    if !cfg!(windows) || window.label() != "settings" { return false; }
+    if on && (!window.is_visible().unwrap_or(false) || !window.is_focused().unwrap_or(false)
         || !window.get_webview_window("main").is_some_and(|w|
             w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(true))) {
         return false;
+    }
+    if let Some(path)=preference_path(&window) {
+        if let Some(parent)=path.parent() { let _=std::fs::create_dir_all(parent); }
+        let _=std::fs::write(path,if on {&b"on"[..]} else {&b"off"[..]});
     }
     set(&window, on)
 }
@@ -102,7 +130,7 @@ pub fn window_edges_take(window: WebviewWindow, canvas: [f64;4]) -> Option<Tick>
         use crate::context::DisplayMode;
         if window.label() != "main" || !enabled(&window) { return None; }
         if !window.is_visible().unwrap_or(false) || window.is_minimized().unwrap_or(true) {
-            revoke(&window);
+            pause(&window);
             return None;
         }
         static START: std::sync::LazyLock<std::time::Instant> =
@@ -122,20 +150,35 @@ pub fn window_edges_take(window: WebviewWindow, canvas: [f64;4]) -> Option<Tick>
         let had_cover = state.covered;
         let event = if full || had_cover {
             let _ = state.tracker.update(now,None);
+            state.top=TopRest::default();
+            state.attention=None;
             state.hot = false;
             state.covered = full;
             if full { Some(signal("fullscreen")) } else { Some(signal("clear")) }
         } else {
-            let measured = sample.and_then(|f| {
+            let convert=|f:crate::foreground::ContactFrame| {
                 let [x,y,r,b]=f.pet_rect;
                 let (width,height)=(u32::try_from(i64::from(r)-i64::from(x)).ok()?,
                                     u32::try_from(i64::from(b)-i64::from(y)).ok()?);
                 let (canvas,body) = local_canvas(canvas,(x,y,width,height))?;
                 Some(ContactFrame { key:f.key,bounds:f.bounds,work:f.work,body,canvas,
                     scale:f.dpi_scale,precise:f.precise,maximized:f.mode==DisplayMode::Maximized })
+            };
+            let measured=sample.or_else(||crate::foreground::sample_top_behind_pet(pet,|frame|{
+                convert(frame).map_or((false,false),|f|(f.top_support().is_some(),f.obstructs_top()))
+            })).and_then(convert);
+            let top=state.top.update(now,measured);
+            let side=state.tracker.update(now,measured);
+            let attention=measured.and_then(|f|f.attention_side().map(|side|(f.key,side)));
+            let noticed=attention.is_some() && attention!=state.attention
+                && state.last_notice.is_none_or(|t|now.saturating_sub(t)>=900);
+            state.attention=attention;
+            let event=top.or(side).or_else(||{
+                if !noticed || state.top.is_candidate(){return None;}
+                state.last_notice=Some(now);
+                Some(ContactEvent{kind:"notice",side:attention.map(|(_,s)|s),contact:None,strength:"soft"})
             });
-            let event = state.tracker.update(now,measured);
-            state.hot = state.tracker.nearby();
+            state.hot = state.tracker.nearby() || state.top.is_candidate() || attention.is_some();
             event.map(|e| Cue {kind:e.kind,side:e.side,strength:e.strength,
                 contact:e.contact.map(|c| Contact{u:c.u,v:c.v})})
         };

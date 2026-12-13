@@ -109,9 +109,9 @@ export function dockLayout(dock:EdgeDock,monitors:readonly EdgeMonitor[],scale:n
   if(!valid(box) || !inside(box,work) || !exterior(dock.side,box,m,monitors))return null
 
   // #pet is a centered 162px square at 100%. Its canvas draws the neutral
-  // head at x=184/360, radius ≈46. Show one eye at rest, both on hover.
+  // head at x=184/360, radius ≈46. Keep the click target stationary.
   const artUnit=162*Math.min(160,Math.max(70,scale))/100/360
-  const inward=artUnit*(dock.phase==='peek'?36:2)
+  const inward=artUnit*2 // the masked face, not the button, owns the reveal
   const shiftX=(left?-1:1)*(box.w/dpi/2-inward)-(184-180)*artUnit
   return {at:[box.x,box.y],shiftX}
 }

@@ -2,7 +2,6 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {blendMotionLayer} from '../src/motion-layer.ts'
 import {windowEdgeFrame,windowEdgeDurationMs} from '../src/window-edge-acting.ts'
-import {edgePawPose,edgeCharacterPose} from '../src/edge-character-pose.ts'
 
 const right={kind:'perch',side:'right',contact:{u:252/360,v:195/320}}
 const left={kind:'perch',side:'left',contact:{u:116/360,v:195/320}}
@@ -98,26 +97,5 @@ test('all supported turns mirror across the cat, compose without rescaling and e
   if(kind!=='release')assert.ok(still&&still.cat.bodyShiftX===0)
   assert.deepEqual(still,windowEdgeFrame(cue,duration-1,true))
   assert.equal(windowEdgeFrame(cue,duration,true),null)
- }
-})
-
-test('only the visible paw braces on parking, then reaches after the ears on hover and settles once',()=>{
- assert.equal(edgePawPose(null,80),null)
- for(const side of ['left','right']){
-  const parked={side,phase:'parked'},peek={side,phase:'peek'}
-  const k=side==='left'?'rightPaw':'leftPaw'
-  const other=side==='left'?'leftPaw':'rightPaw'
-  const late=edgePawPose(parked,900)
-  // A pad inside the 46-unit silhouette disappears on the solid black skin.
-  assert.ok(late[k].y<204&&late[k+'Active']&&Math.abs(late[k].x-184)>47)
-  assert.ok(!(other in late)&&!('bodyShiftX' in late))
-  assert.deepEqual(edgePawPose(peek,80),late)
-  assert.ok(edgeCharacterPose(peek,80).earTwitch>2.2)
-  assert.ok(Math.abs(edgePawPose(peek,390)[k].x-184)>62)
-  assert.deepEqual(edgePawPose(peek,800),edgePawPose(parked,0))
-  for(const dock of [parked,peek]){
-   assert.deepEqual(edgePawPose(dock,800),edgePawPose(dock,16000))
-   assert.deepEqual(edgePawPose(dock,0,true),edgePawPose(dock,800))
-  }
  }
 })

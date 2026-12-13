@@ -203,7 +203,7 @@ fn set_hidden(window: &WebviewWindow, hidden: bool) -> tauri::Result<()> {
     if hidden {
         keyboard_activity::stop_for_window(window);
         apply_consent(window, false);
-        window_edges::revoke(window);
+        window_edges::pause(window);
         if let Some(panel) = window.get_webview_window("settings") { let _ = panel.close(); }
         window.hide()?;
     } else {
@@ -353,13 +353,15 @@ fn main() {
         .manage(MousePassThroughState::default())
         .invoke_handler(tauri::generate_handler![idle_ms, window_control, compact_layout, edge_dock_monitors::edge_dock_monitors, context_set, context_enabled, context_cue, context_current_cue,
             foreground_icons_set, foreground_icons_enabled, foreground_icon,
-            window_edges::window_edges_set, window_edges::window_edges_enabled, window_edges::window_edges_take,
+            window_edges::window_edges_set, window_edges::window_edges_enabled, window_edges::window_edges_take, window_edges::window_edges_suspend,
             trust_service::trust_exchange,
             mouse_passthrough_get, mouse_passthrough_set,
             keyboard_activity::keyboard_activity_set, keyboard_activity::keyboard_activity_take,
             keyboard_activity::keyboard_activity_enabled, keyboard_activity::keyboard_shortcut_take,
-            keyboard_activity::keyboard_privacy_set, keyboard_activity::keyboard_visual_take])
+            keyboard_activity::keyboard_privacy_set, keyboard_activity::keyboard_visual_take, keyboard_activity::mouse_visual_take,
+            keyboard_activity::mouse_activity_set, keyboard_activity::mouse_activity_enabled])
         .setup(|app| {
+            if let Some(main)=app.get_webview_window("main") { window_edges::initialize(&main); }
             let show = MenuItem::with_id(app, "show", "显示桌宠", true, None::<&str>)?;
             let hide = MenuItem::with_id(app, "hide", "隐藏桌宠", true, None::<&str>)?;
             let exit = MenuItem::with_id(app, "exit", "退出 Personal Pet", true, None::<&str>)?;

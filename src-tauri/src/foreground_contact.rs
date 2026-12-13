@@ -11,7 +11,7 @@ use windows_sys::Win32::{
     UI::{
         HiDpi::{GetAwarenessFromDpiAwarenessContext, GetDpiForWindow, GetThreadDpiAwarenessContext,
             GetWindowDpiAwarenessContext, DPI_AWARENESS_PER_MONITOR_AWARE},
-        WindowsAndMessaging::{GetAncestor, GetClassNameW, GetForegroundWindow, GetWindow,
+        WindowsAndMessaging::{GetAncestor, GetClassNameW, GetWindow,
             GetWindowInfo, GetWindowThreadProcessId, GA_ROOT, GW_OWNER, WINDOWINFO, WS_CAPTION,
             WS_CHILD, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_MINIMIZE,
             WS_POPUP, WS_THICKFRAME, WS_VISIBLE},
@@ -46,7 +46,7 @@ fn eligible(style: u32, extended: u32, class: &[u16], mode: DisplayMode) -> bool
 }
 
 impl Snapshot {
-    pub(super) fn contact(&self, pet: HWND) -> Option<ContactFrame> {
+    pub(super) fn contact(&self, pet: HWND, still_current: impl FnOnce()->bool) -> Option<ContactFrame> {
         let hwnd = self.hwnd;
         let mut pid = 0;
         let mut front = WINDOWINFO { cbSize: size_of::<WINDOWINFO>() as u32, ..Default::default() };
@@ -73,7 +73,7 @@ impl Snapshot {
             let frame = self.frame(measured.then(|| bounds(rect)), bounds(own.rcClient), GetDpiForWindow(pet))?;
             let n = GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32);
             (eligible(front.dwStyle, front.dwExStyle, class.get(..n as usize)?, frame.mode)
-                && GetForegroundWindow() == hwnd
+                && still_current()
                 && GetWindowThreadProcessId(hwnd, &mut pid) != 0 && pid == self.pid
                 && MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL) == self.monitor
                 && MonitorFromWindow(pet, MONITOR_DEFAULTTONULL) == self.monitor).then_some(frame)

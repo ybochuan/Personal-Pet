@@ -49,7 +49,7 @@ function restingPose(){
   blinkProgress:0,pupilScale:1,earFold:0,earTwitch:0,tailFlickX:0,tailFlickY:0,lieIntensity:0,sleepiness:0,
   leftPaw:{x:164,y:235},rightPaw:{x:204,y:235},leftPawActive:false,rightPawActive:false}
 }
-export type WindowFrame={cat:ReturnType<typeof restingPose>;prop:Badge|null;stage:string;weight:number}
+export type WindowFrame={cat:ReturnType<typeof restingPose>;prop:Badge|null;stage:string;weight:number;rigOffsetY?:number}
 
 /** Sample by elapsed milliseconds. No scene timer, desk resizing or mutation of the physics state. */
 export function windowFrame(event:WindowCue,elapsedMs:number,reduced=false):WindowFrame|null{

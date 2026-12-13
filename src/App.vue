@@ -29,7 +29,7 @@ import {DEFAULT_SETTINGS_SECTION,type SettingsSection} from './settings-navigati
 import WeatherTheatrePanel from './WeatherTheatrePanel.vue'
 import {useLiveWeather} from './use-live-weather'
 import {mousePropMs} from './ambient-pet-props'
-import {mouseBeat,type MouseBeat} from './mouse-choreography'
+import {globalMouseBeat,mouseBeat,type MouseBeat} from './mouse-choreography'
 import {useWeatherTheatre} from './use-weather-theatre'
 import {APP_PORTAL,decodeForegroundIcon} from './app-portal'
 import {receiveSkin,type SkinChoice} from './role-pack'
@@ -85,6 +85,8 @@ watch([selected,quiet,eco],()=>{
 })
 const pet=computed(()=>pets.value.find(p=>p.id===selected.value)??pets.value[0])
 const kuroSkin=shallowRef<SkinChoice>('black')
+try{kuroSkin.value=receiveSkin(JSON.parse(localStorage.getItem('personal-pet:selected-skin')??'null'))}catch{}
+watch(kuroSkin,value=>{try{localStorage.setItem('personal-pet:selected-skin',JSON.stringify(value))}catch{}},{flush:'sync'})
 const portalIcon=shallowRef<HTMLCanvasElement|null|undefined>(undefined)
 const windowMotion=shallowRef<{event:WindowCue;started:number}>()
 const windowTucked=ref(false)
@@ -99,7 +101,7 @@ let coverFailsafe=0
 function setWindowTucked(tucked:boolean){
   window.clearTimeout(coverFailsafe)
   if(tucked&&!tuckedOverride)coverFailsafe=window.setTimeout(()=>{
-    setWindowTucked(false);if(windowEdges.value)void setWindowEdges(false);else if(canSampleContext())void setContext(false)
+    setWindowTucked(false);if(!windowEdges.value&&canSampleContext())void setContext(false)
   },14000)
   if(tucked&&!tuckedOverride){
     leaveDock()
@@ -164,8 +166,10 @@ function trustPointerDown(e:PointerEvent){trust.begin(e,(target.value?.getBoundi
 function trustPointerMove(e:PointerEvent){trust.move(e);travel(e)}
 function trustPointerEnd(e:PointerEvent){trust.end(e,dragging.value);end(e)}
 function trustHeart(){trust.pulse(typeof lastNativeIdle==='number'&&lastNativeIdle<300000,quiet.value,!trustActive())}
-const {scale,offset,dragging,grab,cancelGrab,menu,begin,travel,end,resetPosition,ignoreClick,dock,dockShift,peekDock,leaveDock,recallDock}=usePetLayout(native,panel.value,target,error)
+const {scale,offset,dragging,grab,cancelGrab,menu,begin,travel,end,resetPosition,ignoreClick,dock,dockShift,peekDock,leaveDock,recallDock,walkOutDock,dockExit,finishDockExit}=usePetLayout(native,panel.value,target,error)
 const autoplay=ref(false),autoRunning=ref(false),partnerBusy=ref(false)
+try{autoplay.value=localStorage.getItem('personal-pet:autoplay')==='true'}catch{}
+watch(autoplay,value=>{try{localStorage.setItem('personal-pet:autoplay',String(value))}catch{}},{flush:'sync'})
 const keyboard=ref(false),keyPulse=ref(false),nativeKeySerial=ref(0)
 const keyboardPrivacy=ref(false),privacyPending=ref(false)
 try{keyboardPrivacy.value=localStorage.getItem('personal-pet:mask-keycaps')==='true'}catch{}
@@ -192,6 +196,7 @@ async function toggleKeyPrivacy(){
 watch(keyboardPrivacy,clearLiveKey,{flush:'sync'})
 const practiceTap=shallowRef<PracticeKey>()
 const keyboardPending=ref(false),keyboardWarning=ref('')
+const globalMouse=ref(false),mousePending=ref(false),mouseWarning=ref('')
 const pointer=shallowRef<MouseBeat>()
 let mouseTimer:ReturnType<typeof setTimeout>|undefined
 function clearMouse(){
@@ -207,7 +212,25 @@ function hideMouseWhenIdle(){
  if(remaining>0)mouseTimer=setTimeout(hideMouseWhenIdle,remaining)
  else clearMouse()
 }
+function setMouseBeat(sample:MouseBeat){
+ pointer.value=sample
+ if(!sample.buttons&&mouseTimer===undefined)mouseTimer=setTimeout(hideMouseWhenIdle,mousePropMs)
+}
+function noteGlobalMouse(raw:unknown,t:number){
+ if(!globalMouse.value||raw===null||raw===undefined)return
+ if(hidden.value||quiet.value||dragging.value||grab.value||dock.value||windowTucked.value||
+   weatherFullScreen.value||windowEdgeCue.value||windowMotion.value||cueBusy()||weatherStage.performance.value||!target.value){
+  clearMouse();return
+ }
+ const next=globalMouseBeat(pointer.value,raw,t)
+ if(next){
+  lastInput=t
+  if(pose.value==='sleep'||pose.value==='drowsy')act('wake',610)
+  setMouseBeat(next)
+ }
+}
 function noteMouse(e:PointerEvent){
+ if(native&&!panel.value)return
  if(e.pointerType!=='mouse'||hidden.value||quiet.value||dragging.value||dock.value||windowTucked.value||windowMotion.value||!target.value)return
  const prev=pointer.value
  const releasing=e.type==='pointerup'
@@ -221,13 +244,13 @@ function noteMouse(e:PointerEvent){
  const b=target.value.getBoundingClientRect()
  const x=Number.isFinite(e.clientX)?2*(e.clientX-b.x)/Math.max(1,b.width)-1:0
  const y=Number.isFinite(e.clientY)?2*(e.clientY-b.y)/Math.max(1,b.height)-1:0
- pointer.value=mouseBeat(prev,x,y,buttons,now)
- if(!buttons&&mouseTimer===undefined)mouseTimer=setTimeout(hideMouseWhenIdle,mousePropMs)
+ setMouseBeat(mouseBeat(prev,x,y,buttons,now))
 }
 function leaveWindow(e:PointerEvent){
  if(e.pointerType==='mouse'&&!e.relatedTarget&&pointer.value?.buttons)clearMouse()
 }
 watch([hidden,quiet,dragging],([h,q,d])=>{if(h||q||d)clearMouse()})
+let keyboardMouseListen:UnlistenFn|undefined
 let keyPollTimer=0,keyPollEpoch=0,lastPulse=-Infinity,lastShortcut=-Infinity,lastNativeIdle:number|null=null
 const ambientContext=createAmbientContextCue()
 let ambientPollAt=0
@@ -244,7 +267,7 @@ function toggleAuto(){menu.value=false;autoplay.value=!autoplay.value}
 function rightClick(){if(dock.value){recallDock();return}if(!panel.value)menu.value=!menu.value}
 function clickPet(e:MouseEvent){
  if(ignoreClick(e))return
- if(dock.value){recallDock();return}
+ if(dock.value){lastInput=performance.now();update();walkOutDock();return}
  const relationship=trust.snapshot.value?.relationship
  const ordinary=pet.value?.id==='inkcat'&&!quiet.value&&relationship?.phase==='calm'&&
   !['sleep','drowsy','wake','hunt'].includes(pose.value)
@@ -375,6 +398,7 @@ function switchPet(id:string){clearScene();selected.value=id;lastInput=performan
 function toggleQuiet(){quiet.value=!quiet.value;clearScene();lastInput=performance.now();update()}
 function move(e:PointerEvent){
   noteMouse(e)
+  if(native&&!panel.value&&!globalMouse.value)return
   activity()
   const t=performance.now()
   const blocked=dragging.value||!!dock.value||windowTucked.value||!!windowMotion.value||menu.value||hidden.value||quiet.value||demo.value||!!theatre.value||!!story.value||!!active.value||['wake','sleep','pet','hunt','pounce','type','stretch','wink','groom'].includes(pose.value)||!target.value
@@ -561,32 +585,62 @@ async function toggleKeyboard(){
       if(nativeMasked!==keyboardPrivacy.value)throw Error('keycap privacy did not synchronize')
     }
     keyboard.value=await invoke<boolean>('keyboard_activity_set',{enabled:wanted})===true
-    if(wanted&&!keyboard.value)keyboardWarning.value='无法启用全局按键互动，请保持 Personal Pet 可见后重试。'
-  }catch{keyboard.value=false;keyboardWarning.value='无法更新按键互动。'}
+    if(wanted&&!keyboard.value)keyboardWarning.value='无法启用全局键盘互动，请保持 Personal Pet 可见后重试。'
+  }catch{keyboard.value=false;keyboardWarning.value='无法更新键盘互动。'}
   finally{keyboardPending.value=false}
 }
-async function globalKeyboardPoll(id:number){
-  if(id!==keyPollEpoch||!native||panel.value||hidden.value||quiet.value||!keyboard.value)return
+async function toggleGlobalMouse(){
+  if(!native||!panel.value||mousePending.value)return
+  mousePending.value=true;mouseWarning.value=''
+  const wanted=!globalMouse.value
   try{
-    const result=await invoke<unknown>('keyboard_visual_take')
-    if(!Array.isArray(result)||result.length!==3)throw Error('invalid keyboard preview response')
-    const [count,shortcut,keycap]=result
-    if(id!==keyPollEpoch||!keyboard.value||hidden.value||quiet.value)return
+    globalMouse.value=await invoke<boolean>('mouse_activity_set',{enabled:wanted})===true
+    if(wanted&&!globalMouse.value)mouseWarning.value='无法开启全局鼠标互动，请让桌宠保持可见。'
+  }catch{mouseWarning.value='暂时无法同步鼠标开关。'}
+  finally{mousePending.value=false}
+}
+let inputFlagsEpoch=0
+function acceptInputFlags(value:unknown){
+  if(!Array.isArray(value)||value.length!==2||value.some(v=>typeof v!=='boolean'))return
+  ++inputFlagsEpoch
+  const displayStatus=!quiet.value&&(panel.value||!hidden.value)
+  keyboard.value=value[0]===true&&displayStatus
+  globalMouse.value=value[1]===true&&displayStatus
+}
+async function refreshInputFlags(){
+  const id=++inputFlagsEpoch
+  try{
+    const flags=await Promise.all([invoke<boolean>('keyboard_activity_enabled'),invoke<boolean>('mouse_activity_enabled')])
+    if(id===inputFlagsEpoch)acceptInputFlags(flags)
+  }catch{/* Keep last confirmed state until the next read. */}
+}
+async function globalKeyboardPoll(id:number){
+  if(id!==keyPollEpoch||!native||panel.value||hidden.value||quiet.value||(!keyboard.value&&!globalMouse.value))return
+  try{
+    const [result,mouse]=await Promise.all([
+      keyboard.value?invoke<unknown>('keyboard_visual_take').catch(()=>null):null,
+      globalMouse.value?invoke<unknown>('mouse_visual_take').catch(()=>null):null,
+    ])
+    if(id!==keyPollEpoch||hidden.value||quiet.value)return
     const t=performance.now()
-    const key=globalKeycapScene(keycap,keyboardPrivacy.value)
-    if(!keyboardPrivacy.value&&(shortcut==='copy'||shortcut==='paste')){
-      if(!cueBusy()){lastShortcut=t;playKeyCue(shortcut,true,key)}
-    }else if(key){
-      playKeyCue('typing',true,key)
-    }else if(!practiceTap.value&&typeof count==='number'&&Number.isInteger(count)&&count>0&&count<=8&&t-lastShortcut>=850){
-      playKeyCue('typing',true)
+    if(globalMouse.value)noteGlobalMouse(mouse,t)
+    if(keyboard.value&&Array.isArray(result)&&result.length===3){
+      const [count,shortcut,keycap]=result
+      const key=globalKeycapScene(keycap,keyboardPrivacy.value)
+      if(!keyboardPrivacy.value&&(shortcut==='copy'||shortcut==='paste')){
+        if(!cueBusy()){lastShortcut=t;playKeyCue(shortcut,true,key)}
+      }else if(key){
+        playKeyCue('typing',true,key)
+      }else if(!practiceTap.value&&typeof count==='number'&&Number.isInteger(count)&&count>0&&count<=8&&t-lastShortcut>=850){
+        playKeyCue('typing',true)
+      }
     }
   }catch{/* Unsupported/background-revoked platform remains non-interactive. */}
-  if(id===keyPollEpoch&&!hidden.value&&keyboard.value)keyPollTimer=window.setTimeout(()=>globalKeyboardPoll(id),eco.value?250:120)
+  if(id===keyPollEpoch&&!hidden.value&&!quiet.value&&(keyboard.value||globalMouse.value))keyPollTimer=window.setTimeout(()=>globalKeyboardPoll(id),eco.value?250:85)
 }
 function refreshGlobalKeyboardPoll(){
   clearTimeout(keyPollTimer);keyPollEpoch++
-  if(native&&!panel.value&&keyboard.value&&!quiet.value&&!hidden.value)void globalKeyboardPoll(keyPollEpoch)
+  if(native&&!panel.value&&(keyboard.value||globalMouse.value)&&!quiet.value&&!hidden.value)void globalKeyboardPoll(keyPollEpoch)
 }
 function stopPractice(){
  if(!practiceTap.value)return
@@ -665,23 +719,26 @@ watch(quiet,on=>{if(on&&native&&panel.value)void setContext(false)},{flush:'sync
 function stopEdgeScene(){
  window.clearTimeout(edgeSceneTimer);windowEdgeCue.value=undefined;parkedPerch=undefined
 }
-function edgeBlocked(){
- return hidden.value||quiet.value||windowTucked.value||pose.value==='sleep'||pose.value==='drowsy'||!!dock.value||dragging.value||!!grab.value||!!menu.value||
+function edgeBlocked(event?:EdgeAction){
+ const rest=event?.kind!=='top'&&event?.kind!=='notice'&&(pose.value==='sleep'||pose.value==='drowsy')
+ return hidden.value||quiet.value||windowTucked.value||rest||!!dock.value||dragging.value||!!grab.value||!!menu.value||
   !!(occasionScene.value||story.value||theatre.value||demo.value||eventCue.value||weatherStage.performance.value||keyPulse.value||partnerBusy.value)
 }
 function playEdgeScene(event:EdgeAction,preview=false){
- if(!preview&&edgeBlocked()||quiet.value||hidden.value)return false
+ if(!preview&&edgeBlocked(event)||quiet.value||hidden.value)return false
  const span=windowEdgeDurationMs(event)
  if(!span)return false
  window.clearTimeout(edgeSceneTimer)
  const scene={event,started:performance.now()}
  windowEdgeCue.value=scene
+ if(!preview&&(event.kind==='top'||event.kind==='notice'&&(pose.value==='sleep'||pose.value==='drowsy'))){lastInput=scene.started;update()}
+ if(event.kind==='top'&&!preview)return true
  edgeSceneTimer=window.setTimeout(()=>{
   if(windowEdgeCue.value!==scene)return
   windowEdgeCue.value=undefined
   const queued=parkedPerch;parkedPerch=undefined
   if(queued&&queued.until>performance.now())playEdgeScene(queued.event)
- },span+40)
+ },(event.kind==='top'?5200:span)+40)
  return true
 }
 function acceptWindowEdges(enabled:boolean){
@@ -697,8 +754,7 @@ async function setWindowEdges(on:boolean){
  windowEdgesBusy.value=true;windowEdgesError.value=''
  try{
   const granted=await invoke<boolean>('window_edges_set',{on})===true
-  if(granted&&(quiet.value||hidden.value)){await invoke('window_edges_set',{on:false});acceptWindowEdges(false)}
-  else acceptWindowEdges(granted)
+  acceptWindowEdges(granted)
   if(on&&!granted)windowEdgesError.value='未能开启，请让桌宠保持可见，并在此窗口重试。'
  }catch{acceptWindowEdges(false);windowEdgesError.value='窗口互动状态未同步，请重新打开设置。'}
  finally{windowEdgesBusy.value=false}
@@ -718,33 +774,51 @@ async function pollWindowEdges(run:number){
    const event=packet.event
    if(event?.kind==='fullscreen'){stopEdgeScene();setWindowTucked(true)}
    else if(event?.kind==='clear'){stopEdgeScene();setWindowTucked(false)}
-   else if(event&&(event.kind==='yield'||event.kind==='perch'||event.kind==='release')){
+   else if(event?.kind==='top'){
+    parkedPerch=undefined
+    const current=windowEdgeCue.value?.event
+    if(current?.kind!=='top'||Math.abs((current.contact?.v??0)-(event.contact?.v??0))>.008){
+     if(!edgeBlocked(event))playEdgeScene(event)
+    }
+   }else if(event&&(event.kind==='yield'||event.kind==='perch'||event.kind==='release'||event.kind==='notice')){
     if(event.kind==='release'){
      parkedPerch=undefined
      const before=windowEdgeCue.value
      if(before?.event.kind==='perch'&&!playEdgeScene({...event,contact:before.event.contact,fromAgeMs:performance.now()-before.started}))stopEdgeScene()
     }else if(event.kind==='perch'&&windowEdgeCue.value?.event.kind==='yield'){
      parkedPerch={event,until:performance.now()+1250}
-    }else if(!edgeBlocked()){
+    }else if(event.kind==='perch'&&edgeBlocked()){
+     parkedPerch={event,until:performance.now()+800}
+    }else if(!edgeBlocked(event)){
      if(contextPlaying.value||autoRunning.value){clearScene();update()}
      playEdgeScene(event)
     }
    }
+  }else if(!packet&&windowEdgeCue.value?.event.kind==='top')stopEdgeScene()
+  if(parkedPerch&&!windowEdgeCue.value){
+   if(parkedPerch.until<=performance.now())parkedPerch=undefined
+   else if(!edgeBlocked()){const pending=parkedPerch;parkedPerch=undefined;playEdgeScene(pending.event)}
   }
  }catch{if(run===edgeRun){stopEdgeScene();setWindowTucked(false)}}
  if(run===edgeRun&&windowEdges.value&&!hidden.value&&!quiet.value)edgePollTimer=window.setTimeout(()=>void pollWindowEdges(run),hot&&!eco.value?75:240)
 }
-function previewEdge(kind:'yield'|'perch'){
+function previewEdge(kind:'yield'|'perch'|'top'){
  clearScene();update()
- playEdgeScene({kind,side:'right',contact:{u:.71,v:.64},strength:'soft'},true)
+ if(kind==='top'){lastInput=performance.now();update()}
+ playEdgeScene({kind,side:'right',contact:kind==='top'?{u:184/360,v:.76}:{u:.71,v:.64},strength:'soft'},true)
 }
 watch([quiet,hidden,dragging,dock],([q,h,drag,parked])=>{
  if(q||h||drag||parked)stopEdgeScene()
- if((q||h)&&native&&windowEdges.value)void setWindowEdges(false)
+},{flush:'sync'})
+watch([quiet,hidden],([q,h])=>{
+ if(!native||panel.value||!windowEdges.value)return
+ edgeRun++;edgeNativeEpoch=-1;window.clearTimeout(edgePollTimer)
+ if(q||h)void invoke('window_edges_suspend').catch(()=>{})
+ else void pollWindowEdges(edgeRun)
 },{flush:'sync'})
 watch(pose,value=>{if(value==='sleep'||value==='drowsy')stopEdgeScene()},{flush:'sync'})
 watch(dragging,active=>{if(active){clearScene();clearMouse();clearLiveKey();lastInput=performance.now()}},{flush:"sync"})
-watch([hidden,quiet,windowTucked],([h,q,w])=>{if(h||q||w){end();cancelGrab()}},{flush:'sync'})
+watch([hidden,quiet,windowTucked],([h,q,w])=>{if(h||q||w){end();cancelGrab();finishDockExit()}},{flush:'sync'})
 
 function canSampleContext(){
   return native&&!panel.value&&contextEnabled.value&&!hidden.value&&!quiet.value
@@ -858,11 +932,17 @@ watch(keyboard,enabled=>{
   if(enabled)window.addEventListener('keydown',focusedKey,{passive:true})
   else{window.removeEventListener('keydown',focusedKey);endPulse();lastPulse=-Infinity}
 })
+watch(globalMouse,enabled=>{
+  if(!enabled){clearMouse();pointerHistory=[];near=false;gaze.value={x:0,y:0}}
+  if(native)refreshGlobalKeyboardPoll()
+},{flush:'sync'})
 watch([hidden,quiet],()=>{clearLiveKey();refreshGlobalKeyboardPoll()},{flush:'sync'})
 watch(quiet,on=>{
-  if(!on||!native||!keyboard.value)return
-  keyboard.value=false
-  void invoke('keyboard_activity_set',{enabled:false}).catch(()=>{})
+  if(!on||!native)return
+  const wasKeyboard=keyboard.value,wasMouse=globalMouse.value
+  keyboard.value=false;globalMouse.value=false
+  if(wasKeyboard)void invoke('keyboard_activity_set',{enabled:false}).catch(()=>{})
+  if(wasMouse)void invoke('mouse_activity_set',{enabled:false}).catch(()=>{})
 },{flush:'sync'})
 // The compact window is the sole scheduler for the native pair. Never synthesize input.
 const available=computed(()=>canRotate({
@@ -895,7 +975,7 @@ function attachRoom(){
   try{
     if(data.type==='prefs'&&v){
       resize(v.scale);kuroSkin.value=receiveSkin(v.skin,kuroSkin.value)
-      eco.value=v.eco===true;autoplay.value=v.auto===true;keyboard.value=v.keyboard===true
+      eco.value=v.eco===true;autoplay.value=v.auto===true
       keyboardPrivacy.value=v.keyPrivacy===true
       if(quiet.value!==(v.quiet===true))toggleQuiet()
     }else if(native&&!panel.value&&data.type==='trust-care'){
@@ -949,8 +1029,8 @@ async function poll(id:number){
       if(wake)act('wake',1400);else update()
     }
   }catch { idleSupported.value=false;lastNativeIdle=null }
-  if(id===epoch&&keyboard.value&&native){
-    try{const activeFlag=await invoke<boolean>('keyboard_activity_enabled');if(id===epoch&&activeFlag===false)keyboard.value=false}catch{}
+  if(id===epoch&&native&&!panel.value&&!quiet.value){
+    await refreshInputFlags()
   }
   if(id===epoch&&contextEnabled.value&&!panel.value){await pollContext();if(id===epoch)await pollAmbientContext()}
   if(id===epoch)networkPoll=window.setTimeout(()=>poll(id),eco.value?2500:1000)
@@ -960,10 +1040,11 @@ function visibility(hide=document.hidden){
   clearTimeout(tick);clearTimeout(networkPoll)
   if(hide){
     ambientContext.reset();lastNativeIdle=null
-    if(native&&!panel.value)keyboard.value=false
+    if(native&&!panel.value){++inputFlagsEpoch;keyboard.value=false;globalMouse.value=false}
     if(native&&!panel.value&&contextEnabled.value)void setContext(false)
     trust.clear();menu.value=false;end();clearScene();panelGone();return
   }
+  if(native&&panel.value)void refreshInputFlags()
   lastInput=performance.now();lastSample=-Infinity;update();checkLiveOccasions();void poll(epoch)
 }
 function visibilityChanged(){visibility(document.hidden)}
@@ -987,7 +1068,11 @@ onMounted(async()=>{
     }
     if(!panel.value)contextListen=await listen<boolean>('app-context-enabled',e=>acceptContext(e.payload))
     acceptContext(await invoke<boolean>('context_enabled'))
-    try{keyboard.value=await invoke<boolean>('keyboard_activity_enabled')===true}catch{keyboard.value=false}
+    try{
+      keyboardMouseListen=await listen<[boolean,boolean]>('keyboard-mouse-enabled',e=>acceptInputFlags(e.payload))
+      await refreshInputFlags()
+      if(panel.value)window.addEventListener('focus',refreshInputFlags)
+    }catch{keyboard.value=false;globalMouse.value=false}
     try{
       iconListen=await listen<unknown>('foreground-icons-enabled',e=>acceptIcons(e.payload))
       acceptIcons(await invoke<unknown>('foreground_icons_enabled'))
@@ -1011,7 +1096,7 @@ onMounted(async()=>{
  document.addEventListener('fullscreenchange',updateWeatherFullScreen)
 })
 onUnmounted(()=>{window.clearInterval(trustPulseTimer);trust.clear();edgeRun++;window.clearTimeout(edgePollTimer);stopEdgeScene();edgeListen?.();clearInterval(liveOccasionTimer);clearTimeout(occasionTimer);window.removeEventListener('storage',onOccasionStorage);
-  window.clearTimeout(coverFailsafe);++passThroughRead;window.removeEventListener('focus',setupPassThrough);clearLiveKey();visibility(true);unlisten?.();restoreInteractionListener?.();contextListen?.();iconListen?.();window.removeEventListener('pointermove',move);window.removeEventListener('pointerdown',noteMouse);window.removeEventListener('pointerup',noteMouse)
+  window.clearTimeout(coverFailsafe);++passThroughRead;window.removeEventListener('focus',setupPassThrough);clearLiveKey();visibility(true);unlisten?.();restoreInteractionListener?.();contextListen?.();keyboardMouseListen?.();window.removeEventListener('focus',refreshInputFlags);iconListen?.();window.removeEventListener('pointermove',move);window.removeEventListener('pointerdown',noteMouse);window.removeEventListener('pointerup',noteMouse)
   window.removeEventListener('pointercancel',clearMouse);window.removeEventListener('blur',clearMouse)
   window.removeEventListener('pointerout',leaveWindow);clearMouse()
   clearTimeout(rotateTimer);clearTimeout(keyPollTimer);keyPollEpoch++;room?.close()
@@ -1027,7 +1112,7 @@ onUnmounted(()=>{window.clearInterval(trustPulseTimer);trust.clear();edgeRun++;w
 
 <template>
 <div v-if="error" role="alert">{{error}}</div>
-<main v-if="pet" :data-role="pet.id" :data-context="contextEnabled" :data-context-playing="contextPlaying" :data-state="pose" :data-keyboard="keyboard" :data-scale="scale" :data-autoplay="autoplay" :class="{native,compact:!panel,hidden,quiet,eco,dragging,docked:!!dock,windowTucked,'settings-shell':panel}" :data-active-settings="panel?settingsSection:undefined" :style="{'--accent':pet.accent,'--size':scale/100}">
+<main v-if="pet" :data-role="pet.id" :data-context="contextEnabled" :data-context-playing="contextPlaying" :data-state="pose" :data-keyboard="keyboard" :data-scale="scale" :data-autoplay="autoplay" :class="{native,compact:!panel,hidden,quiet,eco,dragging,docked:!!dock,dockWalking:!!dockExit,windowTucked,'settings-shell':panel}" :data-active-settings="panel?settingsSection:undefined" :style="{'--accent':pet.accent,'--size':scale/100}">
   <header v-if="panel" class="settings-header">
     <div class="brand" @pointerdown="native&&$event.button===0&&nativeCommand('drag')"><PawPrint :size="20"/><b>Personal Pet</b></div>
     <span class="mode">{{native?'桌面设置':'离线预览'}} · {{desktopText}}</span>
@@ -1061,9 +1146,9 @@ onUnmounted(()=>{window.clearInterval(trustPulseTimer);trust.clear();edgeRun++;w
         </div>
         <div class="float" aria-live="polite"><span id="bubble" v-if="bubble">{{bubble}}</span></div>
         <button id="pet" :aria-label="'轻触'+pet.name" ref="target" :style="{translate:(offset[0]+dockShift)+'px '+offset[1]+'px'}" @pointerenter="peekPetEdge" @pointerleave="leaveDock" @pointerdown="trustPointerDown" @pointermove="trustPointerMove" @pointerup="trustPointerEnd" @pointercancel="trustPointerEnd" @lostpointercapture="trustPointerEnd" @click="clickPet" @contextmenu.prevent="rightClick">
-          <span class="shadow"></span>
-          <KuroCanvas v-if="pet.id==='inkcat'" :pose="pose" :x="gaze.x" :y="gaze.y" :skin="kuroSkin" @skin-fallback="kuroSkin='black'" :paused="hidden" :quiet="quiet" :eco="eco" :cue="theatre?.id" :cue-run="cueRun" :event-cue="eventCue" :portal-icon="portalIcon" :wardrobe="weatherLayer" :weather-scene="weatherStage.performance.value" :window-cue="windowMotion" :physical-edge-cue="windowEdgeCue" :dock="dock" :key-active="keyPulse" :pointer="pointer" :grab="grab" :trust-snapshot="trustShowcase?.relationship??trust.snapshot.value?.relationship" :trust-intent="trust.intent.value" :trust-retreat="trust.retreat.value" :trust-touch="trustShowcase?{started:trustShowcase.started,delayMs:230}:trust.touch.value" :trust-care="careScene" :trust-blocked="quiet||(!trustShowcase&&!trustActive())" @trust-receipt="trust.receipt" :occasion="occasionScene" :occasion-touched-at="occasionTouchedAt" @occasion-shown="acknowledgeOccasion" :practice-key="practiceTap" :native-typing="keyPulse&&eventCue==='typing'" :key-serial="nativeKeySerial"/><img v-else draggable="false" :src="sprite" :alt="pet.name+' · '+labels[pose]">
-          <span v-if="pose==='sleep'&&!quiet" class="zz" aria-label="呼噜">z <sup>z</sup> <sup>Z</sup></span>
+          <span v-if="!dock&&windowEdgeCue?.event.kind!=='top'" class="shadow"></span>
+          <KuroCanvas v-if="pet.id==='inkcat'" :pose="pose" :x="gaze.x" :y="gaze.y" :skin="kuroSkin" @skin-fallback="kuroSkin='black'" :paused="hidden" :quiet="quiet" :eco="eco" :cue="theatre?.id" :cue-run="cueRun" :event-cue="eventCue" :portal-icon="portalIcon" :wardrobe="weatherLayer" :weather-scene="weatherStage.performance.value" :window-cue="windowMotion" :physical-edge-cue="windowEdgeCue" :show-window-ledge="panel" :dock="dock" :dock-exit="dockExit" :key-active="keyPulse" :pointer="pointer" :grab="grab" :trust-snapshot="trustShowcase?.relationship??trust.snapshot.value?.relationship" :trust-intent="trust.intent.value" :trust-retreat="trust.retreat.value" :trust-touch="trustShowcase?{started:trustShowcase.started,delayMs:230}:trust.touch.value" :trust-care="careScene" :trust-blocked="quiet||(!trustShowcase&&!trustActive())" @trust-receipt="trust.receipt" :occasion="occasionScene" :occasion-touched-at="occasionTouchedAt" @occasion-shown="acknowledgeOccasion" :practice-key="practiceTap" :native-typing="keyPulse&&eventCue==='typing'" :key-serial="nativeKeySerial"/><img v-else draggable="false" :src="sprite" :alt="pet.name+' · '+labels[pose]">
+          <span v-if="pose==='sleep'&&!quiet&&!dock&&windowEdgeCue?.event.kind!=='top'" class="zz" aria-label="呼噜">z <sup>z</sup> <sup>Z</sup></span>
         </button>
       </div>
       <div v-if="panel" class="tip">{{demo?'困倦 → 熟睡 → 苏醒':quiet?'安静陪伴，不弹气泡':native?'桌宠仍在原位，当前为设置预览':'按住拖动，轻点摸头'}}</div>
@@ -1111,12 +1196,17 @@ onUnmounted(()=>{window.clearInterval(trustPulseTimer);trust.clear();edgeRun++;w
       <div class="settings-group focus-controls">
         <h3 class="settings-group-title">键盘与键帽</h3>
         <button id="focus-keys" :aria-pressed="keyboard" :disabled="keyboardPending||quiet&&!keyboard" @click="toggleKeyboard">
-          <span>{{native?'全局按键互动':'按键互动（窗口内预览）'}}</span><small>{{keyboardPending?'更新中':keyboard?'本次已开':'默认关闭'}}</small>
+          <span>{{native?'全局键盘互动':'按键互动（窗口内预览）'}}</span><small>{{keyboardPending?'更新中':keyboard?'本次已开':'默认关闭'}}</small>
         </button>
         <p v-if="native">全局互动开启后，桌面小猫显示刚按下的实体键帽，不读取输入法文字、不拦截按键，也不保存记录。输入密码或分享屏幕前请打开隐私模式。</p>
         <button id="keycap-privacy" type="button" role="switch" :aria-checked="keyboardPrivacy" :disabled="privacyPending" @click="toggleKeyPrivacy">
           <span>键帽隐私模式</span><small>{{keyboardPrivacy?'只显示 *':'显示对应键帽'}}</small>
         </button>
+        <button v-if="native" id="global-mouse" :aria-pressed="globalMouse" :disabled="mousePending||quiet&&!globalMouse" @click="toggleGlobalMouse">
+          <span>全局鼠标互动</span><small>{{mousePending?'更新中':globalMouse?'本次已开':'默认关闭'}}</small>
+        </button>
+        <p v-if="native">独立控制移动、左右键和滚轮演出。关闭不影响键帽、拖猫或窗体互动，不保存鼠标轨迹。</p>
+        <p v-if="mouseWarning" role="status">{{mouseWarning}}</p>
         <p v-if="!native&&keyboard">离线预览只响应这个窗口，普通按键只表现节奏。</p>
         <div class="key-practice" data-key-practice tabindex="0" role="group" aria-label="键帽对照试键区" @keydown="rehearseKey" @blur="stopPractice">
           <b>键帽对照 · 点这里试键</b>
@@ -1133,7 +1223,7 @@ onUnmounted(()=>{window.clearInterval(trustPulseTimer);trust.clear();edgeRun++;w
         <p>只在本机识别前台应用：浏览器、Office、微信／QQ、资源管理器、Codex、编辑器和 LanRAG。不读取标题、网页或输入。安静、隐藏或退出后关闭，再显示时可手动开启。</p>
         <p v-if="contextWarning" role="status">{{contextWarning}}</p>
         <button id="window-edges" :aria-pressed="windowEdges" :disabled="windowEdgesBusy||quiet&&!windowEdges" @click="setWindowEdges(!windowEdges)">
-          <span>窗口与屏幕互动</span><small>{{windowEdgesBusy?'正在更新':windowEdges?'本次会话已开启':'默认关闭'}}</small>
+          <span>窗口与屏幕互动</span><small>{{windowEdgesBusy?'正在更新':windowEdges?(quiet||hidden?'已开启 · 暂停':'已开启'):'已关闭'}}</small>
         </button>
         <p v-if="windowEdgesError" role="alert">{{windowEdgesError}}</p>
         <p>只看同屏前台窗口的可见边缘，不读标题、画面或内容。</p>
@@ -1165,6 +1255,7 @@ onUnmounted(()=>{window.clearInterval(trustPulseTimer);trust.clear();edgeRun++;w
         </details>
         <button type="button" data-edge-preview="yield" :disabled="quiet" @click="previewEdge('yield')">窗边让位</button>
         <button type="button" data-edge-preview="perch" :disabled="quiet" @click="previewEdge('perch')">窗沿探头</button>
+        <button type="button" data-edge-preview="top" :disabled="quiet" @click="previewEdge('top')">窗顶趴伏</button>
         <h3>动作小剧场<button id="autoplay" :aria-pressed="autoplay" :disabled="quiet&&!autoplay" @click="toggleAuto"><component :is="autoplay?Pause:Play"/>{{autoplay?'暂停轮播':'自动轮播'}}</button></h3>
         <button v-for="cue in stagedActions" :key="cue.id" :data-pose-demo="cue.id" :title="cue.hint" :disabled="quiet" :aria-pressed="theatre?.id===cue.id" @click="demonstrate(cue)">{{cue.label}}</button>
         <div class="facial-actions" aria-label="细节表情">

@@ -83,7 +83,29 @@ pub use contact::ContactFrame;
 // This path does not inspect the executable, category or icon.
 pub fn sample_contact(pet: Option<HWND>) -> Option<ContactFrame> {
     let pet = pet.filter(|h| !h.is_null())?;
-    snapshot(&|| unsafe { GetForegroundWindow() })?.contact(pet)
+    let current=|| unsafe { GetForegroundWindow() };
+    let front=snapshot(&current)?;
+    front.contact(pet, || current()==front.hwnd)
+}
+
+// The pet can be foreground while being dragged. Only in that case, inspect
+// the next eligible windows in Z order; a closer obstruction blocks lower ones.
+pub(crate) fn sample_top_behind_pet(pet: Option<HWND>, classify: impl Fn(ContactFrame)->(bool,bool)) -> Option<ContactFrame> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindow,GW_HWNDNEXT};
+    let pet=pet.filter(|h| !h.is_null())?;
+    let current=|| unsafe { GetForegroundWindow() };
+    if !ordinary_desktop() || current()!=pet { return None; }
+    let mut hwnd=pet;
+    for _ in 0..20 {
+        hwnd=unsafe { GetWindow(hwnd,GW_HWNDNEXT) };
+        if hwnd.is_null() || current()!=pet { break; }
+        let Some(front)=snapshot_window(hwnd) else {continue};
+        let Some(frame)=front.contact(pet,||current()==pet) else {continue};
+        let (support,obstruction)=classify(frame);
+        if support && frame.mode==DisplayMode::Normal { return Some(frame); }
+        if obstruction { break; }
+    }
+    None
 }
 
 // Borrowed only during one native tick; never stored in the gate.
@@ -101,10 +123,14 @@ struct Snapshot {
 
 fn snapshot(current: &impl Fn() -> HWND) -> Option<Snapshot> {
     if !ordinary_desktop() { return None; }
+    let hwnd=current();
+    let frame=snapshot_window(hwnd)?;
+    (hwnd==current()).then_some(frame)
+}
+fn snapshot_window(hwnd:HWND)->Option<Snapshot> {
     // SAFETY: all windows and monitors are borrowed. Only a visible, non-minimized
     // foreground window on a real monitor can reach the optional process probe.
     unsafe {
-        let hwnd = current();
         if hwnd.is_null() || hwnd == GetShellWindow() || hwnd == GetDesktopWindow()
             || IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 { return None; }
         let mut pid = 0;
@@ -124,7 +150,7 @@ fn snapshot(current: &impl Fn() -> HWND) -> Option<Snapshot> {
             (client.right >= display.right.saturating_sub(display.left)
                 && client.bottom >= display.bottom.saturating_sub(display.top)));
         let mode = display_mode(bounds(rect), bounds(display), zoomed, full_client)?;
-        (hwnd == current()).then_some(Snapshot {
+        Some(Snapshot {
             hwnd, pid, monitor, rect: bounds(rect), mode,
             display: bounds(display), work: bounds(info.rcWork), zoomed, full_client,
         })

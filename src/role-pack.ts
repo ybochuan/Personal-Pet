@@ -89,5 +89,8 @@ export function resolveSkinChoice<T>(value:unknown,bases:Record<BaseSkin,string>
     }catch{ /* An optional palette cannot prevent the original from loading. */ }
   }
   const id=choice==='shorthair'?'shorthair':'black'
-  return {id,skin:resolve(JSON.parse(bases[id]))}
+  const raw=JSON.parse(bases[id])
+  // A Personal Pet accent, not a change to the vendored character or imported packs.
+  if(id==='black')raw.palette={...raw.palette,paws:'#FFF8ED',hindPaw:'#FFF8ED'}
+  return {id,skin:resolve(raw)}
 }

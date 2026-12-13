@@ -1,6 +1,6 @@
 // The native bridge sends no title, screen rectangle or identity.
 export type EdgePoint={u:number;v:number}
-export type EdgeAction={kind:'yield'|'perch'|'release';side:'left'|'right';contact?:EdgePoint;strength?:'soft'|'firm';fromAgeMs?:number}
+export type EdgeAction={kind:'yield'|'perch'|'release'|'notice'|'top';side:'left'|'right';contact?:EdgePoint;strength?:'soft'|'firm';fromAgeMs?:number}
 export type EdgeSignal=EdgeAction|{kind:'fullscreen'|'clear'}
 export type EdgeTick={epoch:number;hot:boolean;event?:EdgeSignal}
 const unit=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1
@@ -12,12 +12,13 @@ export function decodeEdgeTick(x:unknown):EdgeTick|undefined{
  if(typeof event!=='object')return
  const {kind,side,contact,strength}=event as Record<string,unknown>
  if(kind==='fullscreen'||kind==='clear')return {epoch,hot,event:{kind}}
- if(kind!=='yield'&&kind!=='perch'&&kind!=='release'||side!=='left'&&side!=='right')return
+ if(kind!=='yield'&&kind!=='perch'&&kind!=='release'&&kind!=='notice'&&kind!=='top'||side!=='left'&&side!=='right')return
  let p:EdgePoint|undefined
  if(contact&&typeof contact==='object'){
   const {u,v}=contact as Record<string,unknown>;if(unit(u)&&unit(v))p={u,v}
  }
- if(kind==='perch'&&!p)return
+ if((kind==='perch'||kind==='top')&&!p)return
+ if(kind==='top'&&p&&(p.u<.4||p.u>.62||p.v<225/320||p.v>272/320))return
  return {epoch,hot,event:{kind,side,contact:p,strength:strength==='firm'||strength==='strong'?'firm':'soft'}}
 }
 export function canvasFraction(rect:{left:number;top:number;right:number;bottom:number},width:number,height:number){

@@ -15,5 +15,7 @@ test('dock peeks without click capture and tray recall is outside the pet hitbox
  assert.match(ui,/@pointerleave="leaveDock"/)
  assert.match(ui,/listen<unknown>\('companion-restore-interaction'/)
  assert.match(ui,/if\(dock\.value\)\{recallDock\(\);return\}/)
+ assert.match(ui,/walkOutDock\(\);return/)
+ assert.match(canvas,/edgeWalk=/)
  assert.doesNotMatch(ui,/alwaysOnTop|SetForegroundWindow/)
 })
