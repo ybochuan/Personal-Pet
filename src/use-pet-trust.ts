@@ -1,23 +1,23 @@
 import {shallowRef,ref,type Ref} from 'vue'
 import {invoke} from '@tauri-apps/api/core'
 import type {TrustVisual} from './trust-visual'
-import {createTrustTaps,createTrustDrag,type TrustGroup} from './trust-gestures'
+import {sendTrustRequest,createTrustTaps,createTrustDrag,type TrustGroup} from './trust-gestures'
 
 export type TrustRelation=TrustVisual&{
  enabled:boolean;paused:boolean;epoch:number;revision:number;variant?:string;quietAtMs?:number;bottomAtMs?:number
 }
 type TrustIntent={epoch:number;id:string;kind:string;expiresAtMs:number}
-export type TrustReply={available:boolean;relationship:TrustRelation;options:unknown;intent?:TrustIntent|null;retreat?:number|null;care?:{id:number;kind:'feed'|'play'}|null;memoryTopic?:'rest'|'play'}
+export type TrustReply={available:boolean;clockReview?:boolean;relationship:TrustRelation;options:unknown;intent?:TrustIntent|null;retreat?:{id:number;episodeId:number;groupId:number}|null;care?:{id:number;kind:'feed'|'play'}|null;memoryTopic?:'rest'|'play'}
 export function usePetTrust(native:boolean,panel:Ref<boolean>,active:()=>boolean){
- const snapshot=shallowRef<TrustReply>(),retreat=shallowRef<{id:number;started:number;epoch:number}>()
+ const snapshot=shallowRef<TrustReply>(),retreat=shallowRef<{id:number;episodeId:number;groupId:number;started:number;epoch:number}>()
  const intent=shallowRef<{id:string;kind:string;started:number;epoch:number}>()
  const touch=shallowRef<{started:number;delayMs:number}>()
  const unavailable=ref(false),memoryNudge=shallowRef<{topic:"rest"|"play";until:number}>()
  const groups=createTrustTaps(),drag=createTrustDrag()
- let roomVersion=0, tapTimer=0, touchTimer=0, epoch=-1, revision=-1, serial=0,accepted=0
+ let phaseTimer=0, roomVersion=0, tapTimer=0, touchTimer=0, epoch=-1, revision=-1, serial=0,accepted=0
  let seenRetreat=0,seenIntent='',seenFeedback=0,shownRetreat=0,eventId=0
  function nextEvent(){eventId=Math.max(Date.now(),eventId+1);return eventId}
- function clearTimers(){window.clearTimeout(tapTimer);window.clearTimeout(touchTimer);groups.reset();drag.reset();touch.value=undefined;retreat.value=undefined;intent.value=undefined}
+ function clearTimers(){window.clearTimeout(phaseTimer);phaseTimer=0;window.clearTimeout(tapTimer);window.clearTimeout(touchTimer);groups.reset();drag.reset();touch.value=undefined;retreat.value=undefined;intent.value=undefined}
  function clear(){
   roomVersion++;clearTimers()
   if(native&&!panel.value&&snapshot.value?.relationship.enabled){void request({action:'suspend'})}
@@ -28,10 +28,15 @@ export function usePetTrust(native:boolean,panel:Ref<boolean>,active:()=>boolean
   if(model.epoch<epoch||model.epoch===epoch&&model.revision<revision)return
   if(epoch!==model.epoch){clearTimers();seenRetreat=0;seenIntent='';seenFeedback=0;shownRetreat=0;eventId=0}
   epoch=model.epoch;revision=model.revision;snapshot.value=raw
+  // A startle lasts 1.2s, far less than the heartbeat. Refresh from Rust once it ends.
+  if(model.phase==='startled'&&!model.paused&&!raw.clockReview){
+   if(!phaseTimer)phaseTimer=window.setTimeout(()=>{phaseTimer=0;void status()},1210)
+  }else{window.clearTimeout(phaseTimer);phaseTimer=0}
   if(!model.enabled||model.paused||!(raw.options as {memory?:boolean}|undefined)?.memory)memoryNudge.value=undefined
   if(!model.enabled||model.paused)retreat.value=undefined
-  if(!panel.value&&model.enabled&&!model.paused&&active()&&typeof raw.retreat==='number'&&raw.retreat!==seenRetreat){
-   seenRetreat=raw.retreat;retreat.value={id:raw.retreat,started:performance.now(),epoch}
+  if(!panel.value&&model.enabled&&!model.paused&&active()&&raw.retreat&&raw.retreat.id!==seenRetreat){
+   window.clearTimeout(touchTimer);touch.value=undefined;intent.value=undefined
+   seenRetreat=raw.retreat.id;retreat.value={...raw.retreat,started:performance.now(),epoch}
   }
   const feedback=typeof model.bottomAtMs==='number'?model.bottomAtMs:model.quietAtMs
   if(active()&&!panel.value&&model.enabled&&!model.paused&&typeof feedback==='number'&&feedback>seenFeedback&&Date.now()-feedback>=0&&Date.now()-feedback<2800){
@@ -48,16 +53,22 @@ export function usePetTrust(native:boolean,panel:Ref<boolean>,active:()=>boolean
   if(!native)return
   const version=roomVersion,seq=++serial
   try{
-   const value=await invoke<TrustReply>('trust_exchange',{request:req})
+   const value=await sendTrustRequest(req,request=>invoke<TrustReply>('trust_exchange',{request}),
+    ()=>version===roomVersion&&(req.epoch===undefined||req.epoch===epoch))
+   if(!value)return
    if(version!==roomVersion||seq<accepted)return
    accepted=seq;unavailable.value=false;apply(value);return value
-  }catch{if(version===roomVersion&&seq>=accepted){unavailable.value=true;clearTimers()}}
+  }catch(e){
+   if(version!==roomVersion||seq<accepted)return
+   if(e==='Timeout'&&req.action!=='status'){void status();return}
+   unavailable.value=true;clearTimers()
+  }
  }
  function status(){return request({action:'status'})}
- function pauseAttendance(){
+ function pauseAttendance(keepAttendance=false){
   window.clearTimeout(touchTimer)
   touch.value=undefined;retreat.value=undefined;intent.value=undefined;memoryNudge.value=undefined
-  if(native&&!panel.value&&epoch>=0&&(snapshot.value?.relationship.enabled||(snapshot.value?.options as {decision?:boolean}|undefined)?.decision))void request({action:'attendanceInterrupted'})
+  if(native&&!panel.value&&epoch>=0&&(snapshot.value?.relationship.enabled||(snapshot.value?.options as {decision?:boolean}|undefined)?.decision))void request({action:'attendanceInterrupted',keep_attendance:keepAttendance})
  }
  function pulse(eligible:boolean,quiet:boolean,busy:boolean){
   if(!native||panel.value||epoch<0)return
@@ -67,7 +78,7 @@ export function usePetTrust(native:boolean,panel:Ref<boolean>,active:()=>boolean
  }
  function sendTap(g?:TrustGroup){
   if(g&&active()&&snapshot.value?.relationship.enabled&&!snapshot.value.relationship.paused){
-   void request({action:'touch',epoch,event_id:nextEvent(),count:g.count,peak:g.peak,span_ms:g.spanMs,observed_retreat:g.observedRetreat})
+   void request({action:'touch',epoch,event_id:nextEvent(),count:g.count,peak:g.peak,span_ms:g.spanMs,observed_retreat:g.observedRetreat,group_started_at:g.startedAt===undefined?undefined:Math.round(Date.now()-(performance.now()-g.startedAt))})
   }
  }
  function tap(isTrusted:boolean,delay:number,response:()=>void){

@@ -23,3 +23,22 @@ test('one quick drag is not a scare, three large reversals in a second qualify',
  for(const [i,x] of [70,5,68,4].entries())t.move(x,10,100+i*100)
  assert.equal(t.finish(),true)
 })
+
+test('only the first press binds the observed retreat and start time',()=>{
+ const t=createTrustTaps()
+ t.press(9900,42);t.press(10100,43);t.press(10300,43)
+ assert.deepEqual(t.complete(12350),{count:3,peak:3,spanMs:400,observedRetreat:42,startedAt:9900})
+})
+
+test('Busy retries the same group, but timeouts and changed epochs never replay',async()=>{
+ const {sendTrustRequest}=await import('../src/trust-gestures.ts')
+ const event={event_id:42},calls=[]
+ const send=async req=>{calls.push(req);if(calls.length<3)throw 'Busy';return true}
+ assert.equal(await sendTrustRequest(event,send,()=>true),true)
+ assert.deepEqual(calls,[event,event,event])
+ let n=0
+ await assert.rejects(sendTrustRequest(event,async()=>{n++;throw 'Timeout'},()=>true),e=>e==='Timeout')
+ assert.equal(n,1)
+ assert.equal(await sendTrustRequest(event,async()=>{n++;throw 'Busy'},()=>n<2),undefined)
+ assert.equal(n,2)
+})

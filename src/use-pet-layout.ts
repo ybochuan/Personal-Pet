@@ -65,7 +65,7 @@ export function usePetLayout(native:boolean, panel:boolean, target:Ref<HTMLButto
       roamFrame=0
       if(!idleRoam.value)return
       if(disposed||anchor||grab.value||dock.value||reduced.matches||!allowed()){stopIdleRoam();return}
-      const frame=idleRoamFrame(plan,now-start)
+      const frame=idleRoamFrame(plan,now-start,at?.[0])
       if(frame.at[0]!==sent&&(now-lastMove>=40||frame.stage==='look'||frame.stage==='done')){
         sent=frame.at[0];lastMove=now;void place(frame.at,false,undefined,true)
       }

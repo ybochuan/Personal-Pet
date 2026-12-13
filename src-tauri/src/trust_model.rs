@@ -684,6 +684,8 @@ impl TrustState {
         self.charged_days = 0;
     }
 
+    pub(crate) fn episode_id(&self) -> u64 { self.episode_id }
+
     pub(crate) fn fresh_event(&self, id: u64) -> bool { id > self.last_event_id }
 
     fn gesture(&mut self, epoch: u64, event_id: u64, now: u64, day: i32) -> bool {
@@ -838,6 +840,29 @@ mod tests {
         assert!(!state.set_enabled(true, 0));
         state
     }
+
+    #[test]
+    fn return_from_seven_fifteen_or_thirty_days_counts_only_real_companionship() {
+        for (days, remaining) in [(7, 3500), (15, 2700), (30, 1200)] {
+            let (when, day) = (days as u64 * D, DAY + days);
+            let mut s = active();
+            assert!(s.tick(s.epoch, when, day));
+            assert_eq!(s.score_centi, remaining);
+            let mut s = reopen(&s);
+            assert!(!s.tick(s.epoch, when, day));
+            assert!(!s.heartbeat(s.epoch, false, when + QUIET_MS, day));
+            assert_eq!(s.score_centi, remaining);
+            let start = when + QUIET_MS;
+            for i in 0..60 { s.heartbeat(s.epoch, true, start + i * 30_000, day); }
+            assert_eq!(s.score_centi, remaining);
+            s.heartbeat(s.epoch, true, start + QUIET_MS, day);
+            assert_eq!(s.score_centi, remaining + 100);
+            assert_eq!(s.snapshot().recent.iter().filter(|r| r.reason == Reason::Neglect).count(), 1);
+            assert_eq!(s.snapshot().recent[0].reason, Reason::QuietContact);
+            assert!(s.validate());
+        }
+    }
+
 
     #[test]
     fn every_threshold_is_strict_and_history_matters() {
@@ -1213,5 +1238,48 @@ mod tests {
         assert_eq!(s.snapshot_at(16 * H).phase, frozen);
         assert!(!s.scare(e, 4, 16 * H, DAY, Scare::SevereScare));
         assert!(s.validate());
+    }
+
+    #[test]
+    fn preview_contract_matches_native_signals() {
+        // Offline previews use fixed, score-free frames. Verify them against live calculations.
+        let mut frames = serde_json::Map::new();
+        let mut state = active();
+        let mut capture = |state: &TrustState, now| {
+            let frame = state.snapshot_at(now);
+            let key = if frame.phase == Phase::Calm {
+                serde_json::to_value(frame.tier).unwrap()
+            } else {
+                serde_json::to_value(frame.phase).unwrap()
+            };
+            frames.insert(key.as_str().unwrap().to_owned(), serde_json::json!({
+                "tier": frame.tier, "phase": frame.phase, "progress": frame.progress,
+                "signals": frame.signals
+            }));
+        };
+        for tier in TIERS {
+            state.tier = tier;
+            capture(&state, 0);
+        }
+        state.tier = Tier::Accepted;
+        state.episode = Some(Episode { until: 12*H, best: 2, ..Episode::default() });
+        for now in [2*H, 6*H, 10*H, 12*H + REPAIR_MS*65/100, 12*H + REPAIR_MS] {
+            capture(&state, now);
+        }
+
+        let stored: serde_json::Value = serde_json::from_str(include_str!("../../src/trust-previews.json")).unwrap();
+        assert_eq!(stored.as_object().unwrap().len(), frames.len());
+        for (name, expected) in frames {
+            let preview = &stored[&name];
+            assert_eq!(preview["tier"], expected["tier"]);
+            assert_eq!(preview["phase"], expected["phase"]);
+            let near = |a: &serde_json::Value, b: &serde_json::Value| {
+                assert!((a.as_f64().unwrap() - b.as_f64().unwrap()).abs() < 1e-6, "{name}: {a} vs {b}");
+            };
+            near(&preview["progress"], &expected["progress"]);
+            for (key, value) in expected["signals"].as_object().unwrap() {
+                near(&preview["signals"][key], value);
+            }
+        }
     }
 }

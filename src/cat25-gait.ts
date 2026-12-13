@@ -10,6 +10,17 @@ export interface Cat25Gait {
   gaze: number        // signed screen space, not mirrored rig space
   lean: number
   weight: number      // amount of side view; zero is the front rig
+  groundStride?:number // real travel per cycle, in 360-unit canvas coordinates
+  bodyRise?:number     // seated preparation to standing, only for idle roaming
+}
+
+/** Body-relative stride in the side rig. During stance x cancels screen travel. */
+export function cat25Step(phase:number,stride:number,groundStride?:number){
+  const cycle=Math.floor(phase),p=phase-cycle
+  const u=Math.max(0,(p-.6)/.4)
+  const lift=Math.sin(Math.PI*u)**2
+  return {cycle,x:(p-.3-u*u*(3-2*u))*(groundStride??118*stride)/.63,
+    lift:lift*stride,curl:Math.sin(2*Math.PI*u)*lift*stride}
 }
 
 function ease(t: number, start: number, end: number) {

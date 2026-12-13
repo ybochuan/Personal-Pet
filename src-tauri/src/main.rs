@@ -392,7 +392,7 @@ fn main() {
                         keyboard_activity::stop();
                         let handle=app.clone();
                         tauri::async_runtime::spawn(async move{
-                            trust_service::shutdown(&handle).await;
+                            if !trust_service::shutdown(&handle).await { return; }
                             handle.exit(0);
                         });
                         return;

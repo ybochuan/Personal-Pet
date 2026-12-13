@@ -149,6 +149,9 @@ pub struct DecisionState {
     shown_count: u32,
     last_tick_ms: Option<u64>,
     last_approach_ms: Option<u64>,
+    // Only remember a motion the visible renderer actually acknowledged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    last_ambient: Option<u8>,
     reserved_intent: Option<Intent>,
 }
 
@@ -167,7 +170,8 @@ impl DecisionState {
                 probe: Pcg32::new(mixed, 1), approach: Pcg32::new(mixed, 2),
                 ambient: Pcg32::new(mixed, 3), jitter: Pcg32::new(mixed, 4),
                 neutral: Pcg32::new(mixed, 5),
-                last_approach_ms: self.last_approach_ms, ..Self::default()
+                last_approach_ms: self.last_approach_ms, last_ambient: self.last_ambient,
+                ..Self::default()
             };
         }
         self.advance_epoch(epoch);
@@ -191,6 +195,11 @@ impl DecisionState {
             self.jitter.slot_id = gesture_id;
             self.last_jitter = self.jitter.draw();
         }
+        self.response_jitter(epoch)
+    }
+
+    pub fn response_jitter(&self, epoch: u64) -> f32 {
+        if self.epoch != epoch || self.jitter.slot_id == 0 { return 1.0; }
         (0.9 + (self.last_jitter as f64 / u32::MAX as f64) * 0.2) as f32
     }
 
@@ -215,7 +224,12 @@ impl DecisionState {
             "probe" => self.probe_shown = true,
             "approach" | "lean" => self.shown_count += 1,
             "neutral" => (),
-            _ => return true, // daily motion has no approach budget
+            _ => {
+                self.last_ambient = AMBIENT_ACTIONS.iter()
+                    .position(|&(kind, _)| kind == x.kind).map(|index| index as u8)
+                    .or(self.last_ambient);
+                return true; // daily motion has no approach budget
+            }
         }
         self.last_approach_ms = Some(now_ms);
         true
@@ -299,7 +313,12 @@ impl DecisionState {
     }
 
     fn try_ambient(&mut self, i: &DecisionInput, credit: u32) -> Option<(&'static str, u64)> {
-        let mask = i.ambient();
+        let mut mask = i.ambient();
+        if mask.count_ones() > 1 {
+            if let Some(bit) = self.last_ambient.and_then(|index| 1_u8.checked_shl(index.into())) {
+                mask &= !bit;
+            }
+        }
         if mask == 0 || !due(&mut self.ambient_ms, credit, 2 * SLOT) { return None; }
         let permille = [135u64, 195, 255, 300, 300][i.tier as usize];
         if self.ambient.slot() as u64 * 1000 >= permille << 32 { return None; }
@@ -338,6 +357,45 @@ mod tests {
     fn advance(s: &mut DecisionState, i: &mut DecisionInput, count: usize) -> Vec<Intent> {
         (0..count).filter_map(|_| { i.now_ms += 30_000; s.tick(i) }).collect()
     }
+
+    #[test]
+    fn month_of_ambient_displays_varies_across_restarts_and_respects_availability() {
+        use std::collections::HashSet;
+        let (mut s, mut i) = (DecisionState::default(), input(3));
+        i.allow_approach = false;
+        i.ambient_mask = 63;
+        let mut previous = None;
+        let mut shown = 0;
+        let mut unique = HashSet::new();
+        for day in 0..30 {
+            i.day = 42 + day;
+            if day == 7 || day == 15 {
+                s = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+            }
+            for segment in 0..480 {
+                i.now_ms += 30_000;
+                i.busy = segment % 41 == 0;
+                if let Some(intent) = s.tick(&i) {
+                    assert!(!i.busy);
+                    if segment % 17 == 0 {
+                        s.cancel(); // an unpainted reservation does not count
+                        continue;
+                    }
+                    assert_ne!(previous.as_deref(), Some(intent.kind.as_str()), "repeat on day {day}, segment {segment}");
+                    assert!(s.ack(i.epoch, &intent.id, i.now_ms));
+                    assert!(!s.ack(i.epoch, &intent.id, i.now_ms));
+                    unique.insert(intent.kind.clone());
+                    previous = Some(intent.kind);
+                    shown += 1;
+                }
+            }
+            i.now_ms += 20 * 60 * 60_000; // no offered actions during the unobserved gap
+        }
+        assert!(shown >= 50 && unique.len() >= 5, "{shown}, {unique:?}");
+        i.ambient_mask = 16;
+        assert!(advance(&mut s,&mut i,480).iter().any(|x| x.kind == "blink"));
+    }
+
 
     #[test]
     fn pcg32_reference_and_five_minute_rates() {

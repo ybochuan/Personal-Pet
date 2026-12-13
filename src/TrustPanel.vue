@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
+import {historyLine,trustTiers as tiers} from './trust-history'
 import {invoke} from '@tauri-apps/api/core'
 const props=defineProps<{snapshot:any;canControl:boolean}>()
 const emit=defineEmits<{changed:[];care:[kind:'feed'|'play']}>()
@@ -9,9 +10,7 @@ const relation=computed(()=>props.snapshot?.relationship)
 const clock=computed(()=>props.snapshot?.clock)
 const options=computed(()=>props.snapshot?.options??{decision:false,approach:false,memory:false,crossDay:true})
 watch(()=>options.value.memory,on=>{if(!on){memory.value=undefined;fact.value=''}},{flush:'sync'})
-const tiers:Record<string,string>={wary:'警惕',observing:'观察',accepted:'接受',close:'亲近',attached:'黏人'}
 const phases:Record<string,string>={calm:'平稳',startled:'刚受惊',early:'在退避',middle:'还在缓一缓',late:'慢慢放松',repair:'恢复熟悉',waiting:'等待稳定相处'}
-const reason:Record<string,string>={gentle_touch:'接受了你的轻抚',quiet_contact:'安静地待了一会儿',feed:'喂过小猫',play:'一起玩耍',stable_three:'好几天都来相处',repair_feed:'试着重新熟悉',neglect:'有段时间没一起待着',rapid_poke:'接连轻戳让它有些紧张',sudden_motion:'突然来回移动让它一惊',forced_contact:'退开后互动还在继续',severe_scare:'想先留一点距离'}
 const topics:Record<string,string>={food:'食物',play:'玩耍',rest:'休息',reading:'阅读',work:'工作'}
 async function control(request:Record<string,unknown>,asMemory=false){
  if(!props.canControl||busy.value)return
@@ -20,7 +19,10 @@ async function control(request:Record<string,unknown>,asMemory=false){
   const result=await invoke<any>('trust_exchange',{request})
   if(asMemory){memory.value=result;if(request.command&&Object.hasOwn(request.command,'text'))fact.value=''}
   else emit('changed')
- }catch{error.value='本机记录暂不可用，未替你确认保存。'}
+ }catch(e){
+  if(e==='Timeout'){emit('changed');error.value='回应超时，正在核对状态。请先查看记录再重试。'}
+  else error.value=e==='Busy'?'相处记录正忙，请稍后再试。':'本机记录暂不可用，未替你确认保存。'
+ }
  finally{busy.value=false}
 }
 function change(key:string,v:boolean){
@@ -33,8 +35,12 @@ function mem(command:Record<string,unknown>){void control({action:'memory',comma
  <section class="pet-trust" aria-label="亲近度">
   <h3>亲近度</h3>
   <p v-if="relation">{{relation.enabled?(tiers[relation.tier]??'未知档位'):'未开启'}}<template v-if="relation.enabled"> · {{relation.paused?'已锁定':phases[relation.phase]??'平稳'}}</template></p>
-  <p>默认关闭。仅记录你和小猫直接相处，不读取按键、网页或窗口内容；窗体让位不计分。</p>
+  <p>默认关闭。仅记录你和小猫直接相处，不读取按键、网页或窗口内容；窗体让位不计分。安静模式下，在电脑前陪它待着也算相处，不会打扰你。</p>
   <button id="trust-enabled" :disabled="busy||!canControl" :aria-pressed="relation?.enabled===true" @click="control({action:'enable',on:!relation?.enabled})">{{relation?.enabled?'关闭亲近度':'开启亲近度'}}</button>
+  <div v-if="snapshot?.clockReview" class="trust-clock">
+   <p>系统时间突然跨日，已暂停相处计时。请先核对电脑日期，确认后会按实际间隔结算。</p>
+   <button :disabled="busy||!canControl" @click="control({action:'confirmClock'})">日期正确，恢复计时</button>
+  </div>
   <template v-if="relation?.enabled">
    <button v-if="!relation.paused" :disabled="busy" @click="emit('care','feed')">喂小猫一口</button>
    <button v-if="!relation.paused" :disabled="busy" @click="emit('care','play')">和小猫玩一次</button>
@@ -50,10 +56,10 @@ function mem(command:Record<string,unknown>){void control({action:'memory',comma
    <p v-else-if="clock?.pendingZone">日界切换已排定：{{clock.pendingZone}}</p>
    <button v-if="!resetArmed" type="button" :disabled="busy" @click="resetArmed=true">重置亲近度</button>
    <template v-else><p>清除这一段关系及记录？你的话题隐私偏好不会被清掉。</p><button :disabled="busy" @click="resetArmed=false;control({action:'reset',confirm:true})">确认重置</button><button @click="resetArmed=false">取消</button></template>
-   <details v-if="relation.recent?.length"><summary>最近相处</summary><ul><li v-for="(x,i) in relation.recent" :key="i">{{reason[x.reason]??'记录了一次相处变化'}}<template v-if="x.from!==x.to"> · {{tiers[x.from]}} → {{tiers[x.to]}}</template></li></ul></details>
+   <details v-if="relation.recent?.length"><summary>最近相处</summary><ul><li v-for="(x,i) in relation.recent" :key="i">{{historyLine(x)}}</li></ul></details>
   </template>
   <label><input type="checkbox" :checked="options.decision" :disabled="busy" @change="change('decision',($event.target as HTMLInputElement).checked)">允许日常小动作</label>
-  <label><input type="checkbox" :checked="options.approach" :disabled="busy||!options.decision" @change="change('approach',($event.target as HTMLInputElement).checked)">允许主动靠近（不会移动桌面窗口）</label>
+  <label><input type="checkbox" :checked="options.approach" :disabled="busy||!options.decision" @change="change('approach',($event.target as HTMLInputElement).checked)">允许主动靠近（关闭亲近度后仍可偶尔靠近，不移动窗口）</label>
   <label><input type="checkbox" :checked="options.memory" :disabled="busy" @change="change('memory',($event.target as HTMLInputElement).checked)">允许本机记忆（仅记手动添加的事实）</label>
   <details><summary>管理记忆与不提话题</summary>
    <button :disabled="busy" @click="mem({action:'list'})">读取记录</button>

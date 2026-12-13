@@ -16,7 +16,7 @@ type Started = {started:number}
 export type TrustRenderOptions = {
   now:number; dt:number; direction?:number; catWidth?:number
   blocked?:boolean; reduced?:boolean
-  intent?:(Started & {kind:string})|null
+  intent?:(Started & {kind:string;id?:string})|null
   retreat?:Started|null
   touch?:(Started & {delayMs?:number})|null
 }
@@ -24,6 +24,23 @@ export type TrustRenderOptions = {
 const num=(n:unknown,fallback=0)=>typeof n==='number'&&Number.isFinite(n)?n:fallback
 const clamp=(n:number,min=0,max=1)=>Math.min(max,Math.max(min,n))
 function ease(n:number){const x=clamp(n);return x*x*(3-2*x)}
+// Keep the last side for center taps. No global pointer subscription.
+export function trustSide(x:number,left:number,width:number,last:number){
+  const offset=x-left-width/2
+  return width>0 && Math.abs(offset)>width*.06 ? (offset<0?-1:1) : last
+}
+
+// Supported motion owns the spine, feet and timing, even during a scare.
+export function trustFace(base:Rig,s:TrustVisual|undefined,dir:number,weight:number){
+  const sig=s?.signals, w=.42*clamp(num(weight))
+  if(!s?.enabled||s.paused||!sig||!w)return base
+  const gaze=num(base.eyeGazeX), ear=num(base.earFold), pupil=num(base.pupilScale,1)
+  return {...base,
+    eyeGazeX:clamp(gaze+(dir*num(sig.orientation)-gaze)*w,-1,1),
+    earFold:clamp(ear+(num(sig.earFold,ear)-ear)*w),
+    pupilScale:clamp(pupil+(num(sig.pupilScale,pupil)-pupil)*w,.8,1.55)}
+}
+
 const delays={wary:1050,observing:700,accepted:380,close:220,attached:140}
 const stages={calm:1,startled:0,early:1.8,middle:1.5,late:1.25,repair:1.25,waiting:1}
 
@@ -153,6 +170,26 @@ export function trustRender(base:Rig,s:TrustVisual|null|undefined,o:TrustRenderO
       return out
     }
     const t=ms-delay
+    if(recovering&&t>=0&&t<820){
+      // Gaze first. Contact remains user-led even late in repair.
+      const beat=ease(t/240)*(1-ease((t-430)/390))
+      const open=ease((p-.18)/.25)
+      const glance=ease(t/95)*(1-ease((t-320)/430))
+      turn((.05+.26*p)*beat)
+      out.eyeGazeX=clamp(num(out.eyeGazeX)+dir*.3*glance,-1,1)
+      // A brief, open-eyed inspection before the slower relaxed blink.
+      // Waiting at the same progress must preserve exactly the same gesture.
+      const curious=tier==='wary'||tier==='observing'?0:ease((p-.54)/.1)*(1-ease((p-.66)/.09))
+      out.headTilt=clamp(num(out.headTilt)+dir*(.16*open+.21*curious)*beat,-.5,.5)
+      out.headOffsetY=clamp(num(out.headOffsetY)-5*open*beat,-15,15)
+      if(p>=.4&&tier!=='wary')blink((.68-.58*curious)*beat)
+      if(p>=.6&&tier!=='wary'&&tier!=='observing')shift(.036*beat)
+      if(p>=.8&&(tier==='close'||tier==='attached')){
+        out.petHead=.20*beat
+        out.headTilt=clamp(num(out.headTilt)+dir*.12*beat,-.5,.5)
+      }
+      return out
+    }
     if(phase==='calm'&&t>=0&&t<820){
       const beat=(show:number,hold:number,leave:number)=>ease(t/show)*(1-ease((t-hold)/(leave-hold)))
       const near=(x:number,y:number)=>{
@@ -161,7 +198,8 @@ export function trustRender(base:Rig,s:TrustVisual|null|undefined,o:TrustRenderO
       }
       const reach=beat(245,460,790)
       if(tier==='wary'){
-        shift(-.04*reach);turn(.18*reach)
+        shift(-.059*reach);turn(.18*reach)
+        out.headOffsetY=clamp(num(base.headOffsetY)+6*reach,-15,15)
         out.headPitch=clamp(num(out.headPitch)+.13*reach,-.6,.65)
       }else if(tier==='observing'){
         // A hovering paw, not a step towards the user.
@@ -201,6 +239,9 @@ export function trustRender(base:Rig,s:TrustVisual|null|undefined,o:TrustRenderO
         const relax=beat(300,2300,2800)
         out.earFold=Math.min(num(out.earFold),.65-.05*relax)
         twitch(.9*beat(150,280,540))
+        const glance=ease((t-135)/240)*(1-ease((t-690)/490))
+        turn(.19*glance)
+        out.headOffsetY=clamp(num(base.headOffsetY)-3*glance,-15,15)
       }
       break
     case 'glance': case 'blink': case 'tilt':
@@ -216,7 +257,16 @@ export function trustRender(base:Rig,s:TrustVisual|null|undefined,o:TrustRenderO
       const reach=probe?beat(260,520,900):beat(420,720,1320)
       shift((probe?.03:kind==='lean'?.063:.046)*reach)
       turn(.29*reach)
-      if(!probe)blink(slow*.8)
+      if(!probe){
+        // Stable per granted action, independent of frame rate and the decision RNG.
+        const sideways=((intent.id??'').slice(-1).charCodeAt(0)&1)===1
+        const sniff=beat(170,240,450)
+        out.eyeGazeX=clamp(num(out.eyeGazeX)+dir*.24*sniff,-1,1)
+        out.headTilt=clamp(num(base.headTilt)+dir*(sideways?.32:.08)*reach,-.5,.5)
+        out.headPitch=clamp(num(out.headPitch)-(sideways?.07:.28)*reach+.16*sniff,-.6,.65)
+        out.tailFlickX=clamp(num(base.tailFlickX)+dir*9*reach,-25,25)
+        blink(sideways?slow*.88:beat(690,810,1120)*.6)
+      }
       if(kind==='lean')out.petHead=clamp(num(base.petHead)+.34*reach)
       break
     }
@@ -265,6 +315,11 @@ export type RetreatTrace = {
 
 const validPose=(p:EvidencePose)=>Number.isFinite(p.bodyShiftX)&&Number.isFinite(p.earFold)&&p.earFold>=0&&p.earFold<=1
 const validId=(id:string|number)=>typeof id==='string'?id.length>0:Number.isSafeInteger(id)&&id>=0
+
+// Only an adjacent unobstructed draw can establish the pose the user saw.
+export function retreatBaseline(pose:(EvidencePose & {at:number})|undefined,now:number){
+  return pose&&now>=pose.at&&now-pose.at<=100?pose:undefined
+}
 
 // Begin once per accepted, unexpired retreat. A baseline must be the prior
 // actual unobstructed draw; omit it rather than borrowing another action.

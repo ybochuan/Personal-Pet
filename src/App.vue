@@ -25,7 +25,8 @@ import RolePackPicker from './RolePackPicker.vue'
 import TodayLocalPanel from './TodayLocalPanel.vue'
 import TrustPanel from './TrustPanel.vue'
 import {usePetTrust} from './use-pet-trust'
-import {trustTouchDelay} from './trust-visual'
+import {trustSide,trustTouchDelay,type TrustVisual} from './trust-visual'
+import trustPreviews from './trust-previews.json'
 import {canvasFraction,decodeEdgeTick,type EdgeAction} from './window-edge-bridge'
 import {windowEdgeDurationMs} from './window-edge-acting'
 import CalendarWorkspace from './CalendarWorkspace.vue'
@@ -193,15 +194,27 @@ function playPortalPreview(){
   act(APP_PORTAL.pose,APP_PORTAL.ms)
 }
 const target=ref<HTMLButtonElement>()
-function trustActive(){return !localRoleActive.value&&!hidden.value&&!quiet.value&&!windowTucked.value&&!weatherFullScreen.value&&!menu.value&&!dragging.value&&!grab.value&&!dock.value&&!windowMotion.value&&!windowEdgeCue.value&&!occasionScene.value&&!theatre.value&&!demo.value&&!story.value&&!eventCue.value&&!weatherStage.performance.value&&!contextPlaying.value&&!keyPulse.value}
+function trustFaceAllowed(){return !localRoleActive.value&&!hidden.value&&!windowTucked.value&&!weatherFullScreen.value&&!menu.value&&!dragging.value&&!grab.value&&!dock.value&&!occasionScene.value&&!theatre.value&&!demo.value&&!story.value&&!eventCue.value&&!weatherStage.performance.value&&!contextPlaying.value&&!keyPulse.value}
+function trustAttendance(){return trustFaceAllowed()&&!windowMotion.value&&!windowEdgeCue.value}
+function trustActive(){return trustAttendance()&&!quiet.value}
 const trust=usePetTrust(native,panel,trustActive)
-const trustShowcase=shallowRef<{started:number;relationship:{enabled:true;tier:'wary'|'observing'|'accepted'|'close'|'attached';phase:'calm'|'early'|'middle'|'late'|'repair'|'waiting';progress?:number}}>()
+const trustShowcase=shallowRef<{key:keyof typeof trustPreviews;started:number;relationship:TrustVisual}>()
+let trustPreviewTimer=0
+function endTrustPreview(){
+ window.clearTimeout(trustPreviewTimer)
+ trustShowcase.value=undefined
+}
+watch([settingsSection,quiet,hidden],()=>endTrustPreview())
+onUnmounted(endTrustPreview)
 const trustTierScenes=[['wary','警惕 · 收肩'],['observing','观察 · 悬爪'],['accepted','接受 · 慢眨'],['close','亲近 · 递额头'],['attached','黏人 · 贴蹭']] as const
 const trustRecoveryScenes=[['early','退避 · 收爪'],['middle','恢复中 · 偷看'],['late','恢复后 · 踩稳'],['repair','修复 · 探身'],['waiting','等待 · 放松']] as const
-function previewTrust(tier:typeof trustTierScenes[number][0],phase:typeof trustRecoveryScenes[number][0]|'calm'='calm'){
+function previewTrust(key:keyof typeof trustPreviews){
  if(!panel.value||quiet.value||hidden.value)return
  clearScene();update()
- trustShowcase.value={started:performance.now(),relationship:{enabled:true,tier,phase,progress:phase==='repair'?.65:undefined}}
+ // These score-free frames are checked against TrustState::snapshot_at in Rust.
+ const relationship={...trustPreviews[key],enabled:true} as TrustVisual
+ trustShowcase.value={key,started:performance.now(),relationship}
+ trustPreviewTimer=window.setTimeout(endTrustPreview,trustTouchDelay(relationship)+1600)
 }
 
 const careScene=shallowRef<{kind:'feed'|'play';id:number}>()
@@ -214,10 +227,17 @@ async function playTrustCare(value:unknown){
 }
 let trustPulseTimer=0
 function updateTrust(){void trust.status();if(panel.value)send('trust-changed')}
-function trustPointerDown(e:PointerEvent){trust.begin(e,(target.value?.getBoundingClientRect().width??0)*.55);begin(e)}
+const contactSide=ref(1)
+function trustPointerDown(e:PointerEvent){
+ const box=target.value?.getBoundingClientRect()
+ if(box&&e.isPrimary&&e.button===0&&trustActive()&&!trustShowcase.value)
+  contactSide.value=trustSide(e.clientX,box.left,box.width,contactSide.value)
+ trust.begin(e,(box?.width??0)*.55)
+ begin(e)
+}
 function trustPointerMove(e:PointerEvent){trust.move(e);travel(e)}
 function trustPointerEnd(e:PointerEvent){trust.end(e,dragging.value);end(e)}
-function trustHeart(){trust.pulse(typeof lastNativeIdle==='number'&&lastNativeIdle<300000,quiet.value,!trustActive())}
+function trustHeart(){trust.pulse(typeof lastNativeIdle==='number'&&lastNativeIdle<300000,quiet.value,!trustAttendance())}
 const {scale,offset,dragging,grab,cancelGrab,menu,begin,travel,end,resetPosition,ignoreClick,dock,dockShift,peekDock,leaveDock,recallDock,walkOutDock,dockExit,finishDockExit,idleRoam,playIdleRoam,stopIdleRoam}=usePetLayout(native,panel.value,target,error,()=>!localRoleActive.value)
 const autoplay=ref(false),autoRunning=ref(false),partnerBusy=ref(false)
 try{autoplay.value=localStorage.getItem('personal-pet:autoplay')==='true'}catch{}
@@ -331,9 +351,9 @@ function clickPet(e:MouseEvent){
   return
  }
  const relationship=trust.snapshot.value?.relationship
- const ordinary=pet.value?.id==='inkcat'&&!quiet.value&&relationship?.phase==='calm'&&
+ const ordinary=pet.value?.id==='inkcat'&&!quiet.value&&
   !['sleep','drowsy','wake','hunt'].includes(pose.value)
- if(trust.tap(e.isTrusted,trustTouchDelay(relationship,0.9+Math.random()*.2),ordinary?()=>{lastInput=performance.now()}:tap)){clearMouse();return}
+ if(trust.tap(e.isTrusted,trustTouchDelay(relationship),ordinary||relationship?.phase!=='calm'?()=>{lastInput=performance.now()}:tap)){clearMouse();return}
  tap()
 }
 const pose=ref<Pose>('idle'), demo=ref(false), gaze=ref({x:0,y:0})
@@ -418,7 +438,7 @@ function previewCat25(example:Cat25Example){
  cat25Timer=window.setTimeout(()=>{if(cat25Preview.value===preview)cat25Preview.value=undefined},example.ms+50)
 }
 watch(kuroSkin,()=>{window.clearTimeout(cat25Timer);cat25Preview.value=undefined})
-function clearScene(){ window.clearTimeout(cat25Timer);cat25Preview.value=undefined;trustShowcase.value=undefined;careScene.value=undefined;stopEdgeScene();if(occasionScene.value?.source==='preview'&&native&&panel.value)send('occasion-preview-stop');occasionScene.value=undefined;occasionTouchedAt.value=undefined;clearTimeout(occasionTimer);weatherStage.stop();if(native&&panel.value&&story.value)send('story-preview-stop');windowMotion.value=undefined;contextPlaying.value=false;keyPulse.value=false;practiceTap.value=undefined;autoRunning.value=false;theatre.value=undefined;eventCue.value=undefined;portalIcon.value=undefined;clearTimeout(storyTimer);story.value=undefined;storyBeat.value="";storyQuestion.value=false;storyReply.value="";
+function clearScene(){ window.clearTimeout(cat25Timer);cat25Preview.value=undefined;endTrustPreview();careScene.value=undefined;stopEdgeScene();if(occasionScene.value?.source==='preview'&&native&&panel.value)send('occasion-preview-stop');occasionScene.value=undefined;occasionTouchedAt.value=undefined;clearTimeout(occasionTimer);weatherStage.stop();if(native&&panel.value&&story.value)send('story-preview-stop');windowMotion.value=undefined;contextPlaying.value=false;keyPulse.value=false;practiceTap.value=undefined;autoRunning.value=false;theatre.value=undefined;eventCue.value=undefined;portalIcon.value=undefined;clearTimeout(storyTimer);story.value=undefined;storyBeat.value="";storyQuestion.value=false;storyReply.value="";
   line.value='';suggest.value=false;draft.value='';active.value=''
   gesture='idle';expires=0;demo.value=false;ambientDue=performance.now()+18000;neutral()
 }
@@ -1142,7 +1162,10 @@ function visibility(hide=document.hidden){
   lastInput=performance.now();lastSample=-Infinity;update();checkLiveOccasions();void poll(epoch)
 }
 function visibilityChanged(){visibility(document.hidden)}
-watch(()=>trustActive()&&!quiet.value,(active,was)=>{if(was&&!active)trust.pauseAttendance()},{flush:"post"})
+watch([trustAttendance,()=>quiet.value],([present,silent],[was,muted])=>{
+  if(was&&!present)trust.pauseAttendance()
+  else if(present&&silent&&!muted)trust.pauseAttendance(true)
+},{flush:"post"})
 onMounted(async()=>{
   if(native)void readLocalRole()
   try {
@@ -1174,7 +1197,10 @@ onMounted(async()=>{
     }catch{acceptIcons([false,false])}
   }
   attachRoom()
-  if(native){void trust.status();if(!panel.value)trustPulseTimer=window.setInterval(trustHeart,30000)}
+  if(native){void trust.status();trustPulseTimer=window.setInterval(()=>{
+    if(!panel.value)trustHeart()
+    else if(!hidden.value)void trust.status()
+  },30000)}
   if(native&&!panel.value){window.addEventListener('storage',onOccasionStorage);checkLiveOccasions();liveOccasionTimer=window.setInterval(checkLiveOccasions,15000)}
   window.addEventListener('pagehide',panelGone)
   window.addEventListener('pointerdown',dismiss,true)
@@ -1245,7 +1271,7 @@ onUnmounted(()=>{window.clearInterval(trustPulseTimer);trust.clear();edgeRun++;w
         <button id="pet" :aria-label="'轻触'+displayedRoleName" ref="target" :style="{translate:(offset[0]+dockShift)+'px '+offset[1]+'px'}" @pointerenter="peekPetEdge" @pointerleave="leaveDock" @pointerdown="trustPointerDown" @pointermove="trustPointerMove" @pointerup="trustPointerEnd" @pointercancel="trustPointerEnd" @lostpointercapture="trustPointerEnd" @click="clickPet" @contextmenu.prevent="rightClick">
           <span v-if="pet.id!=='inkcat'&&!dock&&windowEdgeCue?.event.kind!=='top'" class="shadow"></span>
           <LocalRoleCanvas v-if="localRoleActive&&localRole" :pack="localRole" :cue="localCue" :serial="localTapSerial+cueRun" :paused="hidden||windowTucked" :quiet="quiet" :eco="eco" @error="pickLocalRole(false)"/>
-          <KuroCanvas v-else-if="pet.id==='inkcat'" :pose="pose" :x="gaze.x" :y="gaze.y" :skin="kuroSkin" @skin-fallback="kuroSkin='black'" :paused="hidden" :quiet="quiet" :eco="eco" :cue="theatre?.id" :cue-run="cueRun" :event-cue="eventCue" :portal-icon="portalIcon" :wardrobe="weatherLayer" :weather-scene="weatherStage.performance.value" :window-cue="windowMotion" :physical-edge-cue="windowEdgeCue" :show-window-ledge="panel" :dock="dock" :dock-exit="dockExit" :cat25-preview="cat25Preview" :idle-roam="idleRoam" :key-active="keyPulse" :pointer="pointer" :grab="grab" :trust-snapshot="trustShowcase?.relationship??trust.snapshot.value?.relationship" :trust-intent="trust.intent.value" :trust-retreat="trust.retreat.value" :trust-touch="trustShowcase?{started:trustShowcase.started,delayMs:230}:trust.touch.value" :trust-care="careScene" :trust-blocked="quiet||(!trustShowcase&&!trustActive())" @trust-receipt="trust.receipt" :occasion="occasionScene" :occasion-touched-at="occasionTouchedAt" @occasion-shown="acknowledgeOccasion" :practice-key="practiceTap" :native-typing="keyPulse&&eventCue==='typing'" :key-serial="nativeKeySerial"/><img v-else draggable="false" :src="sprite" :alt="pet.name+' · '+labels[pose]">
+          <KuroCanvas v-else-if="pet.id==='inkcat'" :pose="pose" :x="gaze.x" :y="gaze.y" :skin="kuroSkin" @skin-fallback="kuroSkin='black'" :paused="hidden" :quiet="quiet" :eco="eco" :cue="theatre?.id" :cue-run="cueRun" :event-cue="eventCue" :portal-icon="portalIcon" :wardrobe="weatherLayer" :weather-scene="weatherStage.performance.value" :window-cue="windowMotion" :physical-edge-cue="windowEdgeCue" :show-window-ledge="panel" :dock="dock" :dock-exit="dockExit" :cat25-preview="cat25Preview" :idle-roam="idleRoam" :key-active="keyPulse" :pointer="pointer" :grab="grab" :trust-snapshot="trustShowcase?.relationship??trust.snapshot.value?.relationship" :trust-intent="trust.intent.value" :trust-retreat="trust.retreat.value" :trust-touch="trustShowcase?{started:trustShowcase.started,delayMs:trustTouchDelay(trustShowcase.relationship)}:trust.touch.value" :trust-care="careScene" :trust-side="trustShowcase?1:contactSide" :trust-ledge="!panel&&!quiet&&trustFaceAllowed()" :trust-blocked="quiet||(!trustShowcase&&!trustActive())" @trust-receipt="trust.receipt" :occasion="occasionScene" :occasion-touched-at="occasionTouchedAt" @occasion-shown="acknowledgeOccasion" :practice-key="practiceTap" :native-typing="keyPulse&&eventCue==='typing'" :key-serial="nativeKeySerial"/><img v-else draggable="false" :src="sprite" :alt="pet.name+' · '+labels[pose]">
           <span v-if="pose==='sleep'&&!quiet&&!dock&&windowEdgeCue?.event.kind!=='top'" class="zz" aria-label="呼噜">z <sup>z</sup> <sup>Z</sup></span>
         </button>
       </div>
@@ -1355,8 +1381,8 @@ onUnmounted(()=>{window.clearInterval(trustPulseTimer);trust.clear();edgeRun++;w
         <h3>窗口互动预演</h3>
         <details class="settings-group">
           <summary>亲近度动作预演（不改变关系）</summary>
-          <button v-for="[state,label] in trustTierScenes" :key="state" type="button" :data-trust-preview="state" :disabled="quiet" @click="previewTrust(state)">{{label}}</button>
-          <button v-for="[state,label] in trustRecoveryScenes" :key="state" type="button" :data-trust-preview="state" :disabled="quiet" @click="previewTrust('accepted',state)">{{label}}</button>
+          <button v-for="[state,label] in trustTierScenes" :key="state" type="button" :data-trust-preview="state" :aria-pressed="trustShowcase?.key===state" :disabled="quiet" @click="previewTrust(state)">{{label}}</button>
+          <button v-for="[state,label] in trustRecoveryScenes" :key="state" type="button" :data-trust-preview="state" :aria-pressed="trustShowcase?.key===state" :disabled="quiet" @click="previewTrust(state)">{{label}}</button>
         </details>
         <div v-if="kuroSkin==='black'" aria-label="2.5D 动作预演">
           <button v-for="example in cat25Examples" :key="example.mode" type="button" :data-cat25-preview="example.mode"

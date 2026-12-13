@@ -197,3 +197,19 @@ test('the just-released mouse must not cover a direct petting response',()=>{
  assert.deepEqual(p.receipts,[])
  p.stop()
 })
+
+test('an expired approach is not replayed after grab, keyboard, and window contact yield to idle',async()=>{
+ const intent={...approach.trustIntent,id:'interrupted',started:1000}
+ const p=mount({...approach,...typing,grab,trustIntent:intent})
+ await p.advance({},4)
+ assert.equal(p.canvas.dataset.grabStage,'held')
+ await p.advance({grab:undefined},4)
+ assert.equal(p.last.desk.hideKeyboard,false)
+ await p.advance({keyActive:false,nativeTyping:false,eventCue:undefined,pose:'idle',physicalEdgeCue:{...edge,started:p.now-740}},7)
+ assert.ok(p.canvas.dataset.windowStage)
+ await p.advance({physicalEdgeCue:undefined},8)
+ assert.deepEqual(p.receipts,[])
+ await p.advance({trustIntent:{...intent,started:p.now,id:'fresh'}},10)
+ assert.deepEqual(p.receipts,[['intent','fresh']])
+ p.stop()
+})

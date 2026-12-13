@@ -44,7 +44,7 @@ impl TrustStore {
         Self::open_db(path.to_str().ok_or(StoreError::Invalid)?, new)
     }
 
-    fn open_db(path: &str, new: bool) -> Result<Self> {
+    pub(super) fn open_db(path: &str, new: bool) -> Result<Self> {
         let db = Db::open(path, new)?;
         db.query(c"PRAGMA trusted_schema=OFF", &[])?;
         db.query(c"PRAGMA synchronous=FULL", &[])?;

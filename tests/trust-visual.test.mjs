@@ -1,6 +1,8 @@
 import test from 'node:test'
+import {windowEdgeFrame} from '../src/window-edge-acting.ts'
+import {cat25Locomotion} from '../src/cat25-gait.ts'
 import assert from 'node:assert/strict'
-import {trustRender,trustTouchDelay,trustTouchAt,retreatBegin,retreatFrame} from '../src/trust-visual.ts'
+import {trustSide,trustFace,trustRender,trustTouchDelay,trustTouchAt,retreatBegin,retreatFrame} from '../src/trust-visual.ts'
 
 const base = Object.freeze({
   earFold:0, pupilScale:1, tailPhase:12, headYaw:0, bodyShiftX:0, blinkProgress:0,
@@ -219,4 +221,107 @@ test('defensive silhouettes and earned recovery are separate from calm affection
   assert.ok(read('repair',.1).headYaw<read('repair',.9).headYaw)
   assert.ok(!read('middle').petHead && !read('waiting').petHead)
   assert.equal(draw(650,{touch:{started:0,delayMs:380},reduced:true},{...snapshot,tier:'attached'}).bodyShiftX,0)
+})
+
+test('late repair allows a gentle user-led rub only at close or above',()=>{
+ const touch={started:0,delayMs:200}
+ const pose=(tier,progress)=>draw(540,{touch},{...snapshot,tier,phase:'repair',progress})
+ assert.ok(pose('close',.95).petHead>0)
+ assert.ok(!pose('close',.6).petHead)
+ assert.ok(!pose('accepted',.95).petHead)
+ assert.ok(!draw(540,{intent:intent('lean')},{...snapshot,tier:'attached',phase:'repair',progress:.95}).petHead)
+})
+
+test('12 fps uses the last visible pose, never the hidden underlying rig as retreat evidence',async()=>{
+ const {retreatBaseline}=await import('../src/trust-visual.ts')
+ const before={at:100,bodyShiftX:-5,earFold:1}
+ assert.equal(retreatBaseline(before,201),undefined)
+ assert.equal(retreatBaseline(before,99),undefined)
+ for(const shift of [-5,-10]){
+  let trace=retreatBegin({...key,started:180,catWidth:100},retreatBaseline(before,180))
+  let acknowledgements=0
+  for(const now of [183,266,349,432]){
+   const result=step(trace,now,{bodyShiftX:shift,earFold:1})
+   trace=result.next
+   if(result.receipt)acknowledgements++
+  }
+  assert.equal(acknowledgements,shift===-5?0:1)
+ }
+})
+
+test('all ten preview frames have native signal channels and obey competing animation blocks',async()=>{
+ const {default:frames}=await import('../src/trust-previews.json',{with:{type:'json'}})
+ assert.equal(Object.keys(frames).length,10)
+ for(const data of Object.values(frames)){
+  const s={...data,enabled:true}
+  assert.equal(trustTouchDelay(s),data.signals.delayMs)
+  assert.equal(draw(500,{blocked:true,touch:{started:0}},s),base)
+  const still=draw(0,{reduced:true},s)
+  assert.equal(still.earFold,s.signals.earFold)
+  assert.equal(still.pupilScale,s.signals.pupilScale)
+ }
+})
+
+test('contact side survives center jitter and mirrors recoil and greeting',()=>{
+ for(const d of [-1,1]){
+  const direction=trustSide(50+d*20,0,100,-d)
+  assert.equal(direction,d)
+  assert.equal(trustSide(52,0,100,d),d)
+  const touch={started:0,delayMs:140}
+  assert.ok(draw(475,{touch,direction},{...snapshot,tier:'attached'}).bodyShiftX*d>5)
+  assert.ok(draw(180,{direction,retreat:{started:0}},{...snapshot,phase:'startled'}).bodyShiftX*d< -5)
+ }
+})
+test('supported gaze blends without taking over contact geometry',()=>{
+ const s={...snapshot,signals:{orientation:-.9,earFold:.8,pupilScale:1.4}}
+ const pose=Object.freeze({...base,eyeGazeX:0,windowTop:true,leftPaw:{x:1,y:8}})
+ const right=trustFace(pose,s,1,.5)
+ const left=trustFace(pose,s,-1,.5)
+ assert.ok(right.eyeGazeX<0 && right.eyeGazeX===-left.eyeGazeX)
+ assert.ok(right.earFold>0 && right.earFold<.8)
+ assert.equal(right.leftPaw,pose.leftPaw)
+ assert.equal(right.bodyShiftX,0)
+ assert.equal(trustFace(pose,s,1,0),pose)
+ for(const off of [undefined,{...s,paused:true},{...s,enabled:false}])assert.equal(trustFace(pose,off,1,1),pose)
+})
+test('repair opens in stages and a bottom glance follows the ear without stepping',()=>{
+ const at=p=>draw(475,{touch:{started:0,delayMs:140}},{...snapshot,tier:'close',phase:'repair',progress:p})
+ assert.ok(at(.32).headTilt>at(.1).headTilt)
+ assert.ok(at(.5).blinkProgress>at(.3).blinkProgress)
+ assert.ok(at(.7).bodyShiftX>2)
+ assert.ok(at(.65).blinkProgress<at(.75).blinkProgress-.4)
+ assert.ok(at(.65).headTilt>at(.75).headTilt+.12)
+ assert.deepEqual(at(.75),draw(475,{touch:{started:0,delayMs:140}},{...snapshot,tier:'close',phase:'waiting',progress:.75}))
+ assert.ok(at(.9).petHead>0 && !at(.7).petHead)
+ const bottom=t=>draw(t,{intent:intent('bottom')},{...snapshot,tier:'wary',signals:{earFold:.65}})
+ assert.ok(bottom(420).eyeGazeX>0 && bottom(420).headOffsetY<0)
+ assert.equal(bottom(420).bodyShiftX,0)
+ assert.equal(bottom(2800).headOffsetY,undefined)
+})
+test('approach variants are repeatable, return to rest and leave probes alone',()=>{
+ const at=(id,now=490,kind='approach')=>draw(now,{intent:{id,kind,started:0}},{...snapshot,tier:'close'})
+ assert.deepEqual(at('a'),at('a'))
+ assert.notDeepEqual(at('a'),at('b'))
+ assert.deepEqual(at('a',1320),at('b',1320))
+ assert.deepEqual(at('a',410,'probe'),at('b',410,'probe'))
+})
+
+test('window top keeps both toes planted and locomotion gaze stays bounded through turns',()=>{
+ const s={...snapshot,signals:{orientation:-.96,earFold:.9,pupilScale:1.42}}
+ for(const dir of [-1,1]){
+  const cue={kind:'top',side:dir<0?'left':'right',contact:{u:.5+dir*.09,v:225/320}}
+  for(const age of [100,810,1450,2240]){
+   const {cat,weight}=windowEdgeFrame(cue,age)
+   const face=trustFace(Object.freeze(cat),s,dir,weight)
+   const withoutFace=({eyeGazeX,earFold,pupilScale,...rest})=>rest
+   assert.deepEqual(withoutFace(face),withoutFace(cat))
+   assert.notEqual(face.earFold,cat.earFold)
+  }
+  for(const mode of ['walk','turn'])for(let frame=0;frame<=100;frame++){
+   const gait=cat25Locomotion(mode,frame/100,dir)
+   const face=trustFace({eyeGazeX:gait.gaze},s,dir,1)
+   assert.ok(Math.abs(face.eyeGazeX)<=1)
+   assert.ok(Math.abs(face.eyeGazeX-gait.gaze)<.85)
+  }
+ }
 })

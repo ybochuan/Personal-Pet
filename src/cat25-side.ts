@@ -1,4 +1,5 @@
 import {paintCatContact} from './cat25-contact.ts'
+import {cat25Step} from './cat25-gait.ts'
 
 /** A complete, direction-independent three-quarter walk in the 360 × 320 pet stage. */
 export type Cat25SidePose = {
@@ -8,6 +9,8 @@ export type Cat25SidePose = {
   /** Screen walk only: carry the tail down onto the seated rig at handoff. */
   returnToIdle?: number
   groundAlpha?: number
+  groundStride?: number
+  bodyRise?: number
   phase: number
   stride: number
   settle: number
@@ -22,19 +25,7 @@ const SCALE = .63
 const ground = 430
 const clamp = (v: number, min = 0) => Number.isFinite(v) ? Math.max(min, Math.min(1, v)) : 0
 
-// Local art coordinates face left. A full stride advances 118 logical pixels.
-// Each diagonal supports for 60% of a cycle. Swing joins the support line
-// with the same tangent at both ends; there is no lurch at toe-off or landing.
-function step(phase: number, stride: number) {
-  const p = phase % 1
-  const u = Math.max(0, (p - .6) / .4)
-  const lift = Math.sin(Math.PI * u) ** 2
-  return {
-    x: (p - .3 - u * u * (3 - 2 * u)) * (118 / SCALE) * stride,
-    lift: lift * stride,
-    curl: Math.sin(TAU * u) * lift * stride,
-  }
-}
+// Local art coordinates face left; the gait supplies the real stride on the desktop.
 
 export function drawCat25Side(ctx: CanvasRenderingContext2D, pose: Cat25SidePose): void {
   const direction = pose.direction < 0 ? -1 : 1
@@ -46,12 +37,15 @@ export function drawCat25Side(ctx: CanvasRenderingContext2D, pose: Cat25SidePose
   const gaze = -direction * clamp(pose.gaze, -1)
   const lean = -direction * clamp(pose.lean, -1) * (1 - settle)
   const blink = clamp(pose.blink)
-  const a = step(phase, stride), b = step(phase + .5, stride)
+  const a = cat25Step(phase,stride,pose.groundStride), b = cat25Step(phase+.5,stride,pose.groundStride)
+  const crouch=(1-clamp(pose.bodyRise??1))*view
+  const restA=pose.groundStride===undefined?0:cat25Step(.05,0,pose.groundStride).x
+  const restB=pose.groundStride===undefined?0:cat25Step(.55,0,pose.groundStride).x
   const cycle = TAU * phase
-  const rise = -3.2 * (a.lift + b.lift)
+  const rise = -3.2 * (a.lift + b.lift) + 13*crouch
   const sway = Math.sin(cycle) * stride
   const shoulder = 4 * lean + 2 * sway
-  const rump = -3 * sway
+  const rump = -3 * sway + 4*crouch
   const rim = '#fffaf1'
 
   function gradient(g: CanvasGradient, ...stops: [number, string][]) {
@@ -76,7 +70,7 @@ export function drawCat25Side(ctx: CanvasRenderingContext2D, pose: Cat25SidePose
     { rear: true, far: false, gait: b, base: mix(245, 318), reach: -9 },
     { rear: false, far: false, gait: a, base: mix(245, 162), reach: -19 },
   ].map(leg => ({
-    ...leg, x: leg.base + stride * leg.reach + leg.gait.x,
+    ...leg, x: leg.base + (pose.groundStride===undefined?stride*leg.reach:0) + leg.gait.x - (leg.gait===a?restA:restB),
     y: ground - mix(leg.rear ? 46 : 0, leg.far ? 9 : 0) - leg.gait.lift * (leg.rear ? 26 : 34),
   }))
 
@@ -131,7 +125,7 @@ export function drawCat25Side(ctx: CanvasRenderingContext2D, pose: Cat25SidePose
     const root = mix(far ? 202 : 244, rear ? (far ? 286 : 312) + rump : (far ? 153 : 170) + shoulder)
     const top = (rear ? 304 : 316) + rise
     const size = mix(rear ? .72 : 1.05, far ? .94 : 1)
-    const tilt = view * ((rear ? -.1 : 0) - .008 * (x - root) + .27 * gait.curl)
+    const tilt = view * ((rear ? -.1 : 0) - .008 * (x - root) * (pose.groundStride===undefined?1:gait.lift) + .27 * gait.curl)
     const sin = Math.sin(tilt) * size, cos = Math.cos(tilt) * size
     // Rotate about the ball of the foot. Its circular underside is tangent
     // to the ground throughout stance, even when the wrist changes angle.

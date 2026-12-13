@@ -1,11 +1,11 @@
 // In-memory summaries from direct interactions with #pet only.
-export type TrustGroup={count:number;peak:number;spanMs:number;observedRetreat?:number}
+export type TrustGroup={count:number;peak:number;spanMs:number;observedRetreat?:number;startedAt?:number}
 export function createTrustTaps(){
  let first=-1,last=-1,count=0,peak=0,stamps:number[]=[],exhausted=false,observed:number|undefined
  function reset(){observed=undefined;first=last=-1;count=peak=0;stamps=[];exhausted=false}
  function take(){
   if(!count)return
-  const g={count,peak,spanMs:Math.round(last-first),...(observed===undefined?{}:{observedRetreat:observed})}
+  const g={count,peak,spanMs:Math.round(last-first),...(observed===undefined?{}:{observedRetreat:observed,startedAt:first})}
   count=peak=0;stamps=[]
   return g
  }
@@ -50,4 +50,15 @@ export function createTrustDrag(){
  }
  function finish(){const qualified=reversals>=3;reset();return qualified}
  return {begin,move,finish,reset}
+}
+
+
+// Busy means the worker did not accept the request. A timeout is ambiguous.
+export async function sendTrustRequest<T,R>(req:T,send:(req:T)=>Promise<R>,current:()=>boolean){
+ for(const delay of [0,30,90,180]){
+  if(delay)await new Promise(resolve=>setTimeout(resolve,delay))
+  if(!current())return
+  try{return await send(req)}
+  catch(e){if(e!=='Busy'||delay===180)throw e}
+ }
 }

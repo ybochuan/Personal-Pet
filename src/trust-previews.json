@@ -1,0 +1,12 @@
+{
+  "accepted": {"phase": "calm", "progress": 1.0, "signals": {"delayMs": 380, "earFold": 0.23, "orientation": 0.05, "pupilScale": 1.05, "rhythm": 0.95, "tailSpeed": 0.85}, "tier": "accepted"},
+  "attached": {"phase": "calm", "progress": 1.0, "signals": {"delayMs": 140, "earFold": 0.08, "orientation": 0.85, "pupilScale": 1.0, "rhythm": 1.08, "tailSpeed": 1.12}, "tier": "attached"},
+  "close": {"phase": "calm", "progress": 1.0, "signals": {"delayMs": 220, "earFold": 0.13, "orientation": 0.5, "pupilScale": 1.0, "rhythm": 1.0, "tailSpeed": 1.0}, "tier": "close"},
+  "early": {"phase": "early", "progress": 0.0, "signals": {"delayMs": 1200, "earFold": 0.9, "orientation": -0.96, "pupilScale": 1.42, "rhythm": 0.5, "tailSpeed": 0.18}, "tier": "accepted"},
+  "late": {"phase": "late", "progress": 0.0, "signals": {"delayMs": 875, "earFold": 0.58, "orientation": -0.65, "pupilScale": 1.23, "rhythm": 0.7, "tailSpeed": 0.48}, "tier": "accepted"},
+  "middle": {"phase": "middle", "progress": 0.0, "signals": {"delayMs": 1050, "earFold": 0.75, "orientation": -0.82, "pupilScale": 1.32, "rhythm": 0.6, "tailSpeed": 0.32}, "tier": "accepted"},
+  "observing": {"phase": "calm", "progress": 1.0, "signals": {"delayMs": 700, "earFold": 0.43, "orientation": -0.5, "pupilScale": 1.16, "rhythm": 0.8, "tailSpeed": 0.65}, "tier": "observing"},
+  "repair": {"phase": "repair", "progress": 0.65, "signals": {"delayMs": 761, "earFold": 0.328613, "orientation": -0.147225, "pupilScale": 1.100715, "rhythm": 0.879562, "tailSpeed": 0.745752}, "tier": "accepted"},
+  "waiting": {"phase": "waiting", "progress": 0.75, "signals": {"delayMs": 744, "earFold": 0.284688, "orientation": -0.059375, "pupilScale": 1.078125, "rhythm": 0.910937, "tailSpeed": 0.792188}, "tier": "accepted"},
+  "wary": {"phase": "calm", "progress": 1.0, "signals": {"delayMs": 1050, "earFold": 0.65, "orientation": -0.85, "pupilScale": 1.25, "rhythm": 0.65, "tailSpeed": 0.45}, "tier": "wary"}
+}

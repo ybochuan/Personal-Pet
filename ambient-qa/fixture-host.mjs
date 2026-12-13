@@ -46,6 +46,7 @@ function load(env,blocked){
  function read(path){
   const name=path.replaceAll('\\','/')
   if(cache.has(name))return cache.get(name)
+  if(name.endsWith('.json'))return JSON.parse(input(name))
   if(name.endsWith('?raw'))return input(name.slice(0,-4))
   const out={}
   cache.set(name,out)
@@ -57,7 +58,7 @@ function load(env,blocked){
    assert.ok(id.startsWith('.'),'Unexpected runtime import: '+id)
    const path=relative(root,resolve(root,dirname(name),id))
    assert.ok(!path.startsWith('..'))
-   return read(/\.(?:ts|vue|m?js)$|\?raw$/.test(path)?path:path+'.ts')
+   return read(/\.(?:ts|vue|json|m?js)$|\?raw$/.test(path)?path:path+'.ts')
   }
   new Function('exports','require',...Object.keys(env),code(name)+'\n//# sourceURL='+name)(out,local,...Object.values(env))
   return out
@@ -220,7 +221,7 @@ export function fixture({reduced=false,dpr=1}={}){
    const f={t:timer.now(),w:ctx.canvas.width,h:ctx.canvas.height,baseline:r.HIND_FOOT_REST.y,
      transform:ctx.matrix,onscreen:ctx.canvas===canvas(),desk:!options?.hideDesk,showMouse:!options?.hideDesk&&!options?.hideMouse,showKeyboard:!options?.hideDesk&&!options?.hideKeyboard,squash:state.bodySquash,lie:state.lieIntensity||0,
      left:state.leftPawActive?{...state.leftPaw}:null,right:state.rightPawActive?{...state.rightPaw}:null,
-     mouse:{dx:state.mouseOffsetX,dy:state.mouseOffsetY,left:state.mousePressLeft,right:state.mousePressRight,opacity:state.mouseOpacity??1},gaze:state.eyeGazeX,yaw:state.headYaw,ears:state.earTwitch,shift:state.bodyShiftX,headY:state.headOffsetY,blink:state.blinkProgress}
+     mouse:{dx:state.mouseOffsetX,dy:state.mouseOffsetY,left:state.mousePressLeft,right:state.mousePressRight,opacity:state.mouseOpacity??1},earFold:state.earFold,pupilScale:state.pupilScale,gaze:state.eyeGazeX,yaw:state.headYaw,ears:state.earTwitch,shift:state.bodyShiftX,headY:state.headOffsetY,blink:state.blinkProgress}
    ctx.beforeCat()
    const a=draw.call(this,ctx,skin,state,options)
    ctx.afterCat()
