@@ -75,6 +75,17 @@ pub fn observation(pet: Option<HWND>) -> Option<Observation> {
     Some(Observation::App(app, frame))
 }
 
+#[path = "foreground_contact.rs"]
+mod contact;
+pub use contact::ContactFrame;
+
+// Caller enforces the separate interaction grant and native sampling budget.
+// This path does not inspect the executable, category or icon.
+pub fn sample_contact(pet: Option<HWND>) -> Option<ContactFrame> {
+    let pet = pet.filter(|h| !h.is_null())?;
+    snapshot(&|| unsafe { GetForegroundWindow() })?.contact(pet)
+}
+
 // Borrowed only during one native tick; never stored in the gate.
 struct Snapshot {
     hwnd: HWND,
@@ -82,6 +93,10 @@ struct Snapshot {
     monitor: HMONITOR,
     rect: [i32;4],
     mode: DisplayMode,
+    display: [i32;4],
+    work: [i32;4],
+    zoomed: bool,
+    full_client: bool,
 }
 
 fn snapshot(current: &impl Fn() -> HWND) -> Option<Snapshot> {
@@ -109,7 +124,10 @@ fn snapshot(current: &impl Fn() -> HWND) -> Option<Snapshot> {
             (client.right >= display.right.saturating_sub(display.left)
                 && client.bottom >= display.bottom.saturating_sub(display.top)));
         let mode = display_mode(bounds(rect), bounds(display), zoomed, full_client)?;
-        (hwnd == current()).then_some(Snapshot { hwnd, pid, monitor, rect: bounds(rect), mode })
+        (hwnd == current()).then_some(Snapshot {
+            hwnd, pid, monitor, rect: bounds(rect), mode,
+            display: bounds(display), work: bounds(info.rcWork), zoomed, full_client,
+        })
     }
 }
 

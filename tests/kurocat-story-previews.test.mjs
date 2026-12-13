@@ -71,7 +71,7 @@ test('manual groups have distinct visible stories, each with a local response an
  }
 })
 
-test('every holiday in the calendar has a manual story; date-free extras stay out of the calendar',async()=>{
+test('the calendar and the manual theatre cover the same holidays for 2026',async()=>{
  const {calendarHolidays,addCivilDays}=await import('../src/pet-calendar.ts')
  const holidays=new Set()
  for(let day='2026-01-01';day<'2027-01-01';day=addCivilDays(day,1)){
@@ -79,10 +79,7 @@ test('every holiday in the calendar has a manual story; date-free extras stay ou
  }
  a.ok(holidays.has('spring-eve')&&holidays.has('spring'))
  for(const id of holidays) a.equal(story('holiday-'+id).group,'节日')
- for(const id of ['children','winter-solstice']){
-  a.equal(story('holiday-'+id).group,'节日')
-  a.ok(!holidays.has(id))
- }
+ for(const s of previews.filter(s=>s.group==='节日')) a.ok(holidays.has(s.id.slice(8)),s.id)
 })
 
 test('anniversaries are separate presets and remembrance has no celebration, names or dates',()=>{

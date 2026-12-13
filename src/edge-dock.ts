@@ -2,7 +2,7 @@ import {savedPosition, type Point} from './companion-layout.ts'
 
 // Physical pixels, including negative origins. Only shiftX is in WebView CSS pixels.
 export type EdgeRect={x:number,y:number,w:number,h:number}
-export type EdgeMonitor={bounds:EdgeRect,work:EdgeRect,dpi:number}
+export type EdgeMonitor={bounds:EdgeRect,work:EdgeRect,dpi:number,autoHide?:{left:boolean;right:boolean;top:boolean;bottom:boolean}|null}
 export type EdgeDock={
   side:'left'|'right'
   phase:'parked'|'peek'
@@ -44,6 +44,9 @@ export function clampEdgeDrag(point:Point,monitors:readonly EdgeMonitor[],scale:
 }
 
 function exterior(side:EdgeDock['side'],box:EdgeRect,m:EdgeMonitor,monitors:readonly EdgeMonitor[]){
+  if(m.autoHide===null||m.autoHide?.[side]===true)return false
+  // An otherwise free side can still overlap a horizontal taskbar's reveal corner.
+  if(m.autoHide?.top&&box.y===m.bounds.y || m.autoHide?.bottom&&bottom(box)===bottom(m.bounds))return false
   const left=side==='left'
   const edge=left?m.bounds.x:right(m.bounds)
   // Never tuck behind a vertical taskbar or into a shared seam. A partial
@@ -63,6 +66,19 @@ export function dockOnDrop(box:EdgeRect,monitors:readonly EdgeMonitor[],blocked=
   const side=left<rightGap?'left':'right'
   if(!exterior(side,box,m,monitors))return null
   return {side,phase:'parked',screen:[m.bounds.x,m.bounds.y],row:(box.y-m.work.y)/Math.max(1,m.work.h-box.h)}
+}
+
+/** A release can project only inside the monitor that contains the cat. */
+export function flickLanding(start:Point,speedCss:number,monitors:readonly EdgeMonitor[],scale:number,dpi:number):
+ {at:Point;dock:boolean}|null{
+  if(!Number.isFinite(speedCss)||Math.abs(speedCss)<.86)return null
+  const box=edgeBox(start,dpi,scale)
+  const m=monitors.find(m=>usable(m)&&Math.abs(dpi-m.dpi)<.01&&inside(box,m.work))
+  if(!m)return null
+  const side=speedCss<0?'left':'right'
+  const bound=side==='left'?m.work.x:right(m.work)-box.w
+  const x=Math.max(m.work.x,Math.min(right(m.work)-box.w,Math.round(start[0]+Math.max(-2.4,Math.min(2.4,speedCss))*94*dpi)))
+  return {at:[x,start[1]],dock:x===bound&&exterior(side,{...box,x},m,monitors)}
 }
 
 // Hover is transient, never persisted. Save a free position separately so a

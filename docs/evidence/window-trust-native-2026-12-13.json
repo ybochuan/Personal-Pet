@@ -1,0 +1,145 @@
+{
+  "format": "personal-pet-native-qa-v1",
+  "date": "2026-12-13",
+  "environment": "Windows, Tauri/WebView2, isolated app identity",
+  "combinedNativeBinarySha256": "677357d067b98e554051f6fbe64c4d451032d24305e708255f16951119e7a395",
+  "automated": {
+    "nodePass": 397,
+    "rustPass": 112,
+    "rustIgnored": 1,
+    "productionFrontendBuild": true
+  },
+  "windowComplete": {
+    "native": true,
+    "ownWindowsFixture": true,
+    "distinctApproachPositions": 18,
+    "timings": [
+      [
+        3174,
+        "notice"
+      ],
+      [
+        3283,
+        "tuck"
+      ],
+      [
+        3355,
+        "yield"
+      ],
+      [
+        3719,
+        "check"
+      ],
+      [
+        4046,
+        "return"
+      ],
+      [
+        4337,
+        "notice"
+      ],
+      [
+        4483,
+        "reach"
+      ],
+      [
+        4846,
+        "perch"
+      ],
+      [
+        5392,
+        "release"
+      ],
+      [
+        5611,
+        "return"
+      ]
+    ],
+    "realStages": [
+      "notice",
+      "tuck",
+      "yield",
+      "check",
+      "return",
+      "notice",
+      "reach",
+      "perch",
+      "release",
+      "return"
+    ],
+    "defaultOff": true,
+    "mainOnly": true,
+    "revoke": true
+  },
+  "windowEarlyDeparture": {
+    "native": true,
+    "ownWindowsFixture": true,
+    "distinctApproachPositions": 20,
+    "timings": [
+      [
+        3071,
+        "notice"
+      ],
+      [
+        3143,
+        "tuck"
+      ],
+      [
+        3251,
+        "yield"
+      ],
+      [
+        3615,
+        "check"
+      ],
+      [
+        3906,
+        "return"
+      ],
+      [
+        4233,
+        "notice"
+      ],
+      [
+        4378,
+        "reach"
+      ],
+      [
+        4742,
+        "perch"
+      ],
+      [
+        4779,
+        "release"
+      ]
+    ],
+    "realStages": [
+      "notice",
+      "tuck",
+      "yield",
+      "check",
+      "return",
+      "notice",
+      "reach",
+      "perch",
+      "release"
+    ],
+    "defaultOff": true,
+    "mainOnly": true,
+    "revoke": true
+  },
+  "trustRestart": {
+    "isolatedIdentifier": true,
+    "defaultOff": true,
+    "nativeTouch": true,
+    "maintainedOnRestart": true,
+    "privateScore": true,
+    "settingsOnly": true
+  },
+  "notCovered": [
+    "manual physical drag",
+    "mixed-DPI physical monitors",
+    "system taskbar auto-hide",
+    "multi-day hands-on play"
+  ]
+}

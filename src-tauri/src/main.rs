@@ -6,6 +6,13 @@ mod foreground_icons;
 #[cfg(windows)]
 mod foreground;
 mod keyboard_activity;
+mod window_contact;
+mod window_edges;
+mod trust_model;
+mod trust_store;
+mod trust_decision;
+mod trust_service;
+mod trust_clock;
 
 type ContextGate = std::sync::Mutex<context::Gate>;
 type IconGate = std::sync::Mutex<foreground_icons::Gate>;
@@ -23,7 +30,9 @@ fn apply_consent(window: &WebviewWindow, enabled: bool) -> bool {
     if !enabled {
         if let Some(main) = window.get_webview_window("main") {
             let main_for_ui = main.clone();
-            let _ = main.run_on_main_thread(move || { let _ = apply_window_cover(&main_for_ui, false); });
+            let _ = main.run_on_main_thread(move || {
+                if !window_edges::enabled(&main_for_ui) { let _ = apply_window_cover(&main_for_ui, false); }
+            });
         }
         let _ = window.emit("foreground-icons-enabled", (false, false));
     }
@@ -75,6 +84,7 @@ fn context_cue(window: WebviewWindow) -> Option<ContextTick> {
             || foreground::observation(pet))?;
         drop(gate);
         let mut kind = event.as_ref().map(|event| event.kind);
+        if window_edges::enabled(&window) && kind != Some("activate") { kind = None; }
         match kind {
             Some("fullscreen") if !apply_window_cover(&window, true).unwrap_or(false) => kind = Some("clear"),
             Some("clear") => { let _ = apply_window_cover(&window, false); }
@@ -193,6 +203,7 @@ fn set_hidden(window: &WebviewWindow, hidden: bool) -> tauri::Result<()> {
     if hidden {
         keyboard_activity::stop_for_window(window);
         apply_consent(window, false);
+        window_edges::revoke(window);
         if let Some(panel) = window.get_webview_window("settings") { let _ = panel.close(); }
         window.hide()?;
     } else {
@@ -337,9 +348,13 @@ fn main() {
     tauri::Builder::default()
         .manage(ContextGate::default())
         .manage(IconGate::default())
+        .manage(window_edges::EdgeState::default())
+        .manage(trust_service::TrustService::default())
         .manage(MousePassThroughState::default())
         .invoke_handler(tauri::generate_handler![idle_ms, window_control, compact_layout, edge_dock_monitors::edge_dock_monitors, context_set, context_enabled, context_cue, context_current_cue,
             foreground_icons_set, foreground_icons_enabled, foreground_icon,
+            window_edges::window_edges_set, window_edges::window_edges_enabled, window_edges::window_edges_take,
+            trust_service::trust_exchange,
             mouse_passthrough_get, mouse_passthrough_set,
             keyboard_activity::keyboard_activity_set, keyboard_activity::keyboard_activity_take,
             keyboard_activity::keyboard_activity_enabled, keyboard_activity::keyboard_shortcut_take,
@@ -371,7 +386,11 @@ fn main() {
                 .on_menu_event(|app, event| {
                     if event.id.as_ref() == "exit" {
                         keyboard_activity::stop();
-                        app.exit(0);
+                        let handle=app.clone();
+                        tauri::async_runtime::spawn(async move{
+                            trust_service::shutdown(&handle).await;
+                            handle.exit(0);
+                        });
                         return;
                     }
                     if let Some(window) = app.get_webview_window("main") {

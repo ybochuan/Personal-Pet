@@ -5,8 +5,11 @@ import './vendor/kurocat/spec.js'
 import './vendor/kurocat/renderer.js'
 import black from './vendor/kurocat/black.kurocat?raw'
 import shorthair from './vendor/kurocat/shorthair.kurocat?raw'
-import {motion,spring,theatreFrame,sceneKind,fishMeal,linkBeat,demoEventPlans,eventPose,type DemoEventId,type SceneCue,type TheatreCue} from './kuro-motion'
+import {motion,spring,theatreFrame,sceneKind,fishMeal,linkBeat,demoEventPlans,eventPose,bookAndThoughtPose,browsePose,fishPose,type DemoEventId,type SceneCue,type TheatreCue} from './kuro-motion'
 import type {Pose} from './runtime'
+import {grabFrame,type PetGrab} from './pet-grab'
+import {trustRender,retreatBegin,retreatFrame,type RetreatTrace,type TrustVisual} from './trust-visual'
+import {dailyGesture,dailyStill,typingBeat} from './kuro-daily-gestures'
 import {drawDemoEvent,drawSceneProps} from './kuro-props'
 import {drawPetWardrobe,type PetWardrobe,type WardrobeAnchor} from './kuro-wardrobe'
 import type {PracticeKey} from './practice-key'
@@ -18,8 +21,11 @@ import {drawWeatherRain,weatherRainPose} from './weather-rain-fx'
 import {drawWeatherSnow,weatherSnowPose} from './weather-snow-fx'
 import {drawWindowProp,windowFrame,type WindowCue} from './window-choreography'
 import {blendMotionLayer} from './motion-layer'
-import {edgeCharacterPose,type CharacterDock} from './edge-character-pose'
+import {edgeCharacterPose,edgePawPose,type CharacterDock} from './edge-character-pose'
+import {windowEdgeFrame} from './window-edge-acting'
+import type {EdgeAction} from './window-edge-bridge'
 import {APP_PORTAL,appPortalFrame,drawAppPortal} from './app-portal'
+import {findOccasionFrame,type OccasionScene,type OccasionFrame} from './occasion-scenes'
 
 type State = { [field:string]: number | boolean | {x:number;y:number} }
 type Renderer = {
@@ -34,7 +40,9 @@ type Renderer = {
  clearPracticeKey(state:State):void
  triggerMouseClick(state:State,skin:unknown,right:boolean):void
 }
-const props=defineProps<{pose:Pose;x:number;y:number;skin:SkinChoice;paused:boolean;quiet:boolean;eco:boolean;cue?:TheatreCue["id"];cueRun:number;eventCue?:DemoEventId;portalIcon?:CanvasImageSource|null;wardrobe?:PetWardrobe;weatherScene?:WeatherPerformance;windowCue?:{event:WindowCue;started:number};dock?:CharacterDock|null;nativeTyping?:boolean;practiceKey?:PracticeKey;keyActive?:boolean;pointer?:MouseBeat;keySerial?:number}>()
+const props=defineProps<{pose:Pose;x:number;y:number;skin:SkinChoice;paused:boolean;quiet:boolean;eco:boolean;cue?:TheatreCue["id"];cueRun:number;eventCue?:DemoEventId;portalIcon?:CanvasImageSource|null;wardrobe?:PetWardrobe;weatherScene?:WeatherPerformance;windowCue?:{event:WindowCue;started:number};physicalEdgeCue?:{event:EdgeAction;started:number};dock?:CharacterDock|null;nativeTyping?:boolean;practiceKey?:PracticeKey;keyActive?:boolean;pointer?:MouseBeat;keySerial?:number;occasion?:OccasionScene;occasionTouchedAt?:number;grab?:PetGrab;trustSnapshot?:TrustVisual
+ trustIntent?:{id:string;kind:string;started:number;epoch:number};trustRetreat?:{id:number;started:number;epoch:number}
+ trustTouch?:{started:number;delayMs:number};trustCare?:{kind:'feed'|'play';id:number};trustBlocked?:boolean}>()
 // undefined: manual preview; null: authorized event with generic prop.
 const portalSelected=()=>props.eventCue===APP_PORTAL.id&&props.portalIcon!==undefined
 let portalStart=performance.now(),edgeStart=portalStart
@@ -42,7 +50,8 @@ const node=ref<HTMLCanvasElement>()
 const reduced=window.matchMedia('(prefers-reduced-motion: reduce)')
 const api=window as unknown as {KuroRenderer:Renderer;KuroSpec:{resolveSkin(data:unknown):unknown}}
 const renderer=api.KuroRenderer
-const emit=defineEmits<{skinFallback:[]}>()
+const emit=defineEmits<{skinFallback:[];occasionShown:[OccasionScene];trustReceipt:[kind:'retreat'|'intent'|'bottom'|'care',id:number|string]}>()
+let trustTrace:RetreatTrace|null=null,traceId=0,receiptIntent='',receiptCare=0
 const selected=computed(()=>resolveSkinChoice(props.skin,{black,shorthair},api.KuroSpec.resolveSkin))
 let state:State
 let ctx:CanvasRenderingContext2D|null=null, frame=0, last=-1, elapsed=0, sceneTime=0, pattern=-1
@@ -75,45 +84,93 @@ function weatherComposite(main:CanvasRenderingContext2D,w:NonNullable<ReturnType
  }
  draw('back');main.drawImage(catLayer,0,0);draw('front');main.restore()
 }
+let lastOccasion:OccasionScene|undefined
+function occasionComposite(main:CanvasRenderingContext2D, move:OccasionFrame, skin:unknown){
+ const width=main.canvas.width,height=main.canvas.height
+ if(!catLayer){catLayer=document.createElement('canvas');catCtx=catLayer.getContext('2d')}
+ if(!catCtx||!catLayer)return false
+ if(catLayer.width!==width)catLayer.width=width
+ if(catLayer.height!==height)catLayer.height=height
+ const fixed={...renderer.createDefaultState(),headOffsetY:0,leftPawActive:false,rightPawActive:false,...move.pose}
+ renderer.drawScene(catCtx,skin,fixed,{kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,hideDesk:true})
+ main.save()
+ try{
+  main.setTransform(1,0,0,1,0,0);main.clearRect(0,0,width,height)
+  main.save()
+  try { main.setTransform(width/360,0,0,height/320,0,0);move.paint(main,'behind') } finally { main.restore() }
+  main.drawImage(catLayer,0,0)
+  main.save()
+  try { main.setTransform(width/360,0,0,height/320,0,0);move.paint(main,'front') } finally { main.restore() }
+ }finally{main.restore()}
+ return true
+}
 let mouseOffset={x:0,y:0}
 let consumedKeySerial=props.keySerial
 const val=(n:string)=>Number(state[n])||0
+function clearStageMarkers(keepOccasion=false){
+ const c=node.value
+ if(!c)return
+ for(const key of ['windowStage','grabStage','portalStage','linkStage','occasion'] as const)if(!keepOccasion||key!=='occasion')delete c.dataset[key]
+}
 function reset(){
  if(typeof props.skin==='object'&&selected.value.id!==props.skin.id)emit('skinFallback')
  if(frame)cancelAnimationFrame(frame)
  frame=0;last=-1;elapsed=0;sceneTime=0;pattern=-1;velocities={};state=renderer.createDefaultState();mouseOffset={x:0,y:0}
  if(props.paused||props.quiet)portalStart=-Infinity
- if(props.paused&&node.value?.dataset.portalStage){
-  ctx?.clearRect(0,0,node.value.width,node.value.height);delete node.value.dataset.portalStage
+ if(props.paused&&node.value){
+  ctx?.clearRect(0,0,node.value.width,node.value.height);clearStageMarkers()
  }
  if(!props.paused)draw(performance.now(),true)
 }
 function draw(now:number,first=false){
- if(!ctx||props.paused){frame=0;return}
+ if(!ctx||props.paused){trustTrace=null;frame=0;return}
  const still=reduced.matches||props.quiet
  const hz=props.eco||props.pose==='sleep'?12:30
  if(!first&&last>=0&&now-last<1000/hz-2){frame=requestAnimationFrame(drawFrame);return}
  const dt=last<0?1/30:Math.max(1/120,Math.min(.084,(now-last)/1000))
  last=now; elapsed+=dt; sceneTime+=dt
+ const occasion=props.occasion
+ if(occasion&&!props.grab&&!props.quiet){
+  const age=now-occasion.started
+  const special=findOccasionFrame(occasion.id,age,occasion.phase,still,props.occasionTouchedAt===undefined?undefined:Math.max(0,now-props.occasionTouchedAt))
+  if(special&&age<=special.ms+120&&occasionComposite(ctx,special,selected.value.skin)){
+   trustTrace=null;clearStageMarkers(true)
+   if(node.value&&node.value.dataset.occasion!==occasion.id)node.value.dataset.occasion=occasion.id
+   const hold=still||occasion.id==='holiday-ghost'
+   if(lastOccasion!==occasion&&(hold||age>=160)){lastOccasion=occasion;emit('occasionShown',occasion)}
+   if(!hold)frame=requestAnimationFrame(drawFrame);else frame=0
+   return
+  }
+ }
+ if(node.value?.dataset.occasion)delete node.value.dataset.occasion
  const t=elapsed
- state.time=sceneTime; state.tailPhase=val('tailPhase')+dt*(3+(props.pose==='hunt'?5:0))
- const m=motion(props.pose,props.x,props.y,still?.19:t)
  const scene=sceneKind(props.cue)
- const portalMode=portalSelected()
+ const stagedTime=still?(dailyStill(props.cue)??(scene?1.6:.46)):t
+ const frozen=still&&!!props.cue
+ // A static rehearsal may repaint on a preference change; it must not advance paw physics.
+ if(frozen){state=renderer.createDefaultState();pattern=-1}
+ const poseTime=frozen?stagedTime:sceneTime
+ state.time=poseTime; state.tailPhase=frozen?stagedTime*3:val('tailPhase')+dt*(3+(props.pose==='hunt'?5:0))
+ const m=motion(props.pose,props.x,props.y,still?.19:t)
+ const portalMode=!props.grab&&portalSelected()
  const portal=portalMode&&!props.cue&&!props.quiet&&props.pose===APP_PORTAL.pose
   ?appPortalFrame(Math.max(0,now-portalStart)/1000,still):null
- const event=portalMode?undefined:props.eventCue;const story=props.cue||event
+ const event=portalMode||props.grab?undefined:props.eventCue;const story=props.cue||event
  const useUpstreamTyping=event==='typing'
- const q=event?eventPose(event,still?.95:t):theatreFrame(props.cue,still?(scene?1.6:props.cue==='doze'?1.7:.46):t)
- const windowPose=props.windowCue&&!story&&!portal&&!props.quiet&&!props.keyActive&&!props.weatherScene
-   ?windowFrame(props.windowCue.event,now-props.windowCue.started,still):null
- const pointer=(!windowPose&&!story&&!portal&&!props.quiet&&!props.keyActive&&!props.weatherScene&&
+ const gesture=!event&&props.cue?dailyGesture(props.cue,stagedTime):undefined
+ const q=event?eventPose(event,still?.95:t):gesture?.body??theatreFrame(props.cue,stagedTime)
+ if(gesture){m.hunt=0;m.sleep=0;m.pet=0;m.stretch=0;m.blink=0}
+ const canRenderEdge=!props.grab&&!story&&!portal&&!props.quiet&&!props.keyActive&&!props.weatherScene&&!props.dock
+ const physicalEdge=props.physicalEdgeCue
+ const windowPose=canRenderEdge&&physicalEdge?windowEdgeFrame(physicalEdge.event,now-physicalEdge.started,still)
+   :canRenderEdge&&props.windowCue?windowFrame(props.windowCue.event,now-props.windowCue.started,still):null
+ const pointer=(!props.grab&&!props.trustTouch&&!(props.trustRetreat&&now-props.trustRetreat.started<1200)&&!windowPose&&!story&&!portal&&!props.quiet&&!props.keyActive&&!props.weatherScene&&
    !['type','pounce','sleep','drowsy','wake','groom','stretch'].includes(props.pose))?props.pointer:undefined
  if(pointer){m.px=pointer.x;m.py=pointer.y}
  const targets={headYaw:story?q.yaw:m.px*.79,headPitch:m.py*.54+m.sleep*.35-m.stretch*.27+q.pitch,
    bodyTilt:m.px*.046,headTilt:m.px*.16+q.tilt,eyeGazeX:story?q.yaw:m.px*.86,eyeGazeY:m.py*.83,
    huntIntensity:Math.max(m.hunt,q.hunt),petHead:Math.max(m.pet,q.pet),petBody:props.pose==='groom'?.7:0,sleepiness:Math.max(m.sleep,q.sleep),bodyShiftX:q.shift,
-   earFold:Math.max(m.pet*.71,m.sleep*.32,m.hunt*.38),bodySquash:1-m.hunt*.105+m.stretch*.15+Math.sin(sceneTime*2.2)*.009,
+   earFold:Math.max(m.pet*.71,m.sleep*.32,m.hunt*.38),bodySquash:1-m.hunt*.105+m.stretch*.15+Math.sin(poseTime*2.2)*.009,
    headOffsetY:m.sleep*6+(story?0:m.hunt*7)-m.stretch*9+q.headY}
  for(const [n,goal] of Object.entries(targets)){
   if(still||first&&props.pose==='idle'){state[n]=goal;continue}
@@ -123,7 +180,7 @@ function draw(now:number,first=false){
  const naturalBlink=still?0:Math.max(0,1-Math.abs(sceneTime%3.9-2.85)*11)
  state.blinkProgress=Math.max(m.blink,naturalBlink,q.blink)
  const skin=selected.value.skin
- const beat=Math.floor(t*5.5)
+ const beat=props.cue==='type'?typingBeat(stagedTime):Math.floor(t*5.5)
  if(props.keyActive&&(props.nativeTyping||props.practiceKey)){
   if(consumedKeySerial!==props.keySerial){
    consumedKeySerial=props.keySerial
@@ -131,9 +188,9 @@ function draw(now:number,first=false){
    if(!key)renderer.triggerRhythmTap(state)
    else if(!renderer.triggerPracticeKey(state,skin,key.cap,key.badge))renderer.triggerNeutralKeyBadge(state,key.badge)
   }
- }else if(props.pose==='type'&&pattern!==beat){renderer.triggerRhythmTap(state);pattern=beat}
- if(props.pose==='pounce'&&pattern<0){renderer.triggerMouseClick(state,skin,false);pattern=0}
- renderer.stepPhysicsExtras(state,skin,props.pose==='type'?'typing':'idle',dt)
+ }else if(props.pose==='type'&&beat>=0&&pattern!==beat){renderer.triggerRhythmTap(state);pattern=beat}
+ if(props.pose==='pounce'&&!gesture&&pattern<0){renderer.triggerMouseClick(state,skin,false);pattern=0}
+ renderer.stepPhysicsExtras(state,skin,props.pose==='type'?'typing':'idle',frozen?1/30:dt)
  if(story){
   state.lieIntensity=q.lie;state.earTwitch=q.ears;state.tailFlickX=q.tail*Math.sin(t*16)*27;state.tailFlickY=q.tail*Math.sin(t*16+.8)*20
   if((scene||event&&!useUpstreamTyping)&&q.paw===0){state.leftPawActive=false;state.leftPaw={x:164,y:235}}
@@ -157,11 +214,11 @@ function draw(now:number,first=false){
  }
  const meal=props.cue==='eatFish'?fishMeal(still?1.6:t):null
  const theatreMouth=meal?Math.max(.25*meal.opening,.26*meal.chew):q.mouth
- const weather=weatherProgress(now,still)
- if(weather){weatherComposite(ctx,weather,skin);if(!still)frame=requestAnimationFrame(drawFrame);else frame=0;return}
+ const weather=props.grab?undefined:weatherProgress(now,still)
+ if(weather){trustTrace=null;clearStageMarkers();weatherComposite(ctx,weather,skin);if(!still)frame=requestAnimationFrame(drawFrame);else frame=0;return}
  const desk=deskVisibility({
-  blocked:!!(props.quiet||props.pose==='sleep'||scene||portal||(event&&!useUpstreamTyping&&!props.keyActive&&event!=='click')),
-  typing:useUpstreamTyping||!!props.keyActive,pointing:!!pointer,manualMouse:event==='click',
+  blocked:!!(props.grab||props.quiet||props.pose==='sleep'||scene||portal||(event&&!useUpstreamTyping&&!props.keyActive&&event!=='click')),
+  typing:useUpstreamTyping||!!props.keyActive||props.cue==='type',pointing:!!pointer,manualMouse:event==='click',
  })
  // Override only this rendered pose, not the physics state used by typing or theatre.
  const liveMouse=pointer?animateMouse(pointer,now,dt,still,renderer.MOUSE_BASE,renderer.LEFT_PAW_REST,mouseOffset):undefined
@@ -175,15 +232,59 @@ function draw(now:number,first=false){
      earTwitch:val('earTwitch')+earTwitch,pupilScale:Math.max(1,val('pupilScale'))+pupilBoost}
  }else if(!story&&!props.quiet&&!props.keyActive&&!['sleep','drowsy','wake','type'].includes(props.pose)){
    const edgePose=edgeCharacterPose(props.dock,Math.max(0,now-edgeStart),still)
-   if(edgePose)rendered={...state,...edgePose}
+   if(edgePose)rendered={...state,...edgePose,...edgePawPose(props.dock,Math.max(0,now-edgeStart),still)}
  }
  if(!portal&&!windowPose&&!liveMouse&&(theatreMouth>0||q.stare>0)){
    rendered={...rendered,...(theatreMouth>0?{yawnAmount:theatreMouth}:{}),...(q.stare>0?{pupilScale:1+q.stare*.67}:{})}
  }
  if(event==='click'&&!liveMouse&&linkBeat(still?1.4:t).stage==='activate')rendered={...rendered,mousePressLeft:Math.max(0,q.paw)}
+ const closeup=portal||windowPose?undefined:props.cue==="browse"&&!event?browsePose(still?1.6:t):bookAndThoughtPose(props.cue,event,still?(event?0.95:1.6):t)
+ if(closeup)rendered={...rendered,...closeup}
+ const fishContact=portal||windowPose||event?undefined:fishPose(props.cue,stagedTime)
+ if(fishContact)rendered={...rendered,...fishContact}
+ if(gesture&&!portal&&!windowPose)rendered={...rendered,...gesture.rig}
+ const appearanceBlocked=!!(props.grab||props.trustBlocked||story||portal||windowPose||liveMouse||props.dock||props.keyActive||props.quiet)
+ const trustBefore={bodyShiftX:Number(rendered.bodyShiftX)||0,earFold:Number(rendered.earFold)||0}
+ const reply=props.trustRetreat
+ if(appearanceBlocked||!reply)trustTrace=null
+ else if(reply.id!==traceId){
+  traceId=reply.id
+  trustTrace=retreatBegin({epoch:reply.epoch,episodeId:reply.id,retreatId:reply.id,groupId:reply.id,started:reply.started,direction:1,catWidth:92},trustBefore)
+ }
+ rendered=trustRender(rendered,props.trustSnapshot,{now,dt,blocked:appearanceBlocked,reduced:still,intent:props.trustIntent,retreat:reply,touch:props.trustTouch})
+ if(!appearanceBlocked&&typeof rendered.tailPhase==='number'&&props.trustSnapshot?.enabled)state.tailPhase=rendered.tailPhase
+ const grabbed=props.grab&&!props.dock&&!props.quiet?grabFrame(props.grab.phase,now-props.grab.started,props.grab.direction,still):null
+ if(grabbed)rendered={...rendered,...grabbed}
+ if(node.value){
+  const phase=grabbed?props.grab?.phase:undefined
+  if(phase&&node.value.dataset.grabStage!==phase)node.value.dataset.grabStage=phase
+  else if(!phase&&node.value.dataset.grabStage)delete node.value.dataset.grabStage
+ }
  const anchor=renderer.drawScene(ctx,skin,rendered,{kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,...desk})
+ if(reply&&trustTrace&&anchor&&!appearanceBlocked){
+  const step=retreatFrame(trustTrace,{epoch:reply.epoch,episodeId:reply.id,retreatId:reply.id,groupId:reply.id,now,
+   visible:!document.hidden,unobscured:!appearanceBlocked,painted:true,
+   bodyShiftX:Number(rendered.bodyShiftX)||0,earFold:Number(rendered.earFold)||0})
+  trustTrace=step.next
+  if(step.receipt)emit('trustReceipt','retreat',reply.id)
+ }
+ const reaction=props.trustIntent
+ if(reaction&&anchor&&!appearanceBlocked&&!still&&!document.hidden&&!props.trustTouch&&!props.trustSnapshot?.paused&&(!props.trustSnapshot?.enabled||props.trustSnapshot.phase==="calm")&&(!reply||now-reply.started>=1200)&&now-reaction.started>=120&&now-reaction.started<550&&reaction.id!==receiptIntent){
+  receiptIntent=reaction.id
+  if(reaction.kind==='bottom')emit('trustReceipt','bottom',reaction.id)
+  else if(!reaction.id.startsWith('local-'))emit('trustReceipt','intent',reaction.id)
+ }
+ const care=props.trustCare
+ if(care&&anchor&&!props.grab&&!document.hidden&&!still&&!windowPose&&!props.quiet&&care.id!==receiptCare&&(
+  care.kind==='feed'&&props.cue==='eatFish'&&t>=2.99&&t<=3.6 ||
+  care.kind==='play'&&props.cue==='pounce'&&t>=1.14&&t<=1.9)){
+  receiptCare=care.id;emit('trustReceipt','care',care.id)
+ }
  if(windowPose)drawWindowProp(ctx,windowPose)
- if(node.value){if(windowPose)node.value.dataset.windowStage=windowPose.stage;else delete node.value.dataset.windowStage}
+ if(node.value&&node.value.dataset.windowStage!==windowPose?.stage){
+  if(windowPose)node.value.dataset.windowStage=windowPose.stage
+  else delete node.value.dataset.windowStage
+ }
  if(!scene&&!event&&!portal&&props.pose!=='sleep')drawPetWardrobe(ctx,anchor,props.wardrobe,sceneTime,still)
  if(portal){
   drawAppPortal(ctx,portal,props.portalIcon??null)
@@ -191,7 +292,7 @@ function draw(now:number,first=false){
  }else if(node.value?.dataset.portalStage)delete node.value.dataset.portalStage
  if(event&&!useUpstreamTyping)drawDemoEvent(ctx,event,still?(event==="click"?1.4:.95):t)
  if(event==="click"&&node.value)node.value.dataset.linkStage=linkBeat(still?1.4:t).stage;else if(node.value)delete node.value.dataset.linkStage
- if(scene)drawSceneProps(ctx,props.cue as SceneCue,still?1.6:t)
+ if(!props.grab&&scene)drawSceneProps(ctx,props.cue as SceneCue,still?1.6:t)
  if(!still)frame=requestAnimationFrame(drawFrame);else frame=0
 }
 function drawFrame(now:number){draw(now)}
@@ -211,7 +312,7 @@ watch(()=>[props.dock?.side,props.dock?.phase],()=>{
  if(!frame&&ctx&&!props.paused)draw(edgeStart,true)
 })
 watch(()=>props.practiceKey,(key,previous)=>{if(previous&&!key&&state)renderer.clearPracticeKey(state)})
-watch(()=>[props.wardrobe,props.keySerial,props.weatherScene?.serial,props.windowCue,props.pointer,props.keyActive,props.practiceKey],()=>{if(!frame&&ctx&&!props.paused)draw(performance.now(),true)})
+watch(()=>[props.wardrobe,props.keySerial,props.weatherScene?.serial,props.windowCue,props.physicalEdgeCue,props.pointer,props.keyActive,props.practiceKey,props.occasion,props.occasionTouchedAt,props.grab,props.trustSnapshot,props.trustIntent,props.trustRetreat,props.trustTouch,props.trustBlocked],()=>{if(!frame&&ctx&&!props.paused)draw(performance.now(),true)})
 onUnmounted(()=>{if(frame)cancelAnimationFrame(frame); reduced.removeEventListener('change',reset)})
 </script>
 <template><canvas ref="node" class="kuro-art" :data-kuro-skin="selected.id" :data-kuro-action="cue" :data-kuro-run="cueRun" :data-kuro-scene="sceneKind(cue)" :data-kuro-event="eventCue" :data-weather-code="paused||quiet?undefined:weatherScene?.code" :data-weather-origin="paused||quiet?undefined:weatherScene?.origin" :data-weather-stage="paused||quiet?undefined:weatherScene?.id" :data-kuro-prop="portalSelected()?'app-portal':eventCue?demoEventPlans[eventCue].prop:undefined" aria-hidden="true"></canvas></template>

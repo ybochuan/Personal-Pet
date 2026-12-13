@@ -17,6 +17,11 @@ import {readPets,portrait,type LoadedPet} from './packs'
 import KuroCanvas from './KuroCanvas.vue'
 import RolePackPicker from './RolePackPicker.vue'
 import TodayLocalPanel from './TodayLocalPanel.vue'
+import TrustPanel from './TrustPanel.vue'
+import {usePetTrust} from './use-pet-trust'
+import {trustTouchDelay} from './trust-visual'
+import {canvasFraction,decodeEdgeTick,type EdgeAction} from './window-edge-bridge'
+import {windowEdgeDurationMs} from './window-edge-acting'
 import CalendarWorkspace from './CalendarWorkspace.vue'
 import SettingsNavigation from './SettingsNavigation.vue'
 import {animateSettingsPanel} from './settings-motion'
@@ -30,6 +35,11 @@ import {APP_PORTAL,decodeForegroundIcon} from './app-portal'
 import {receiveSkin,type SkinChoice} from './role-pack'
 import LocalReadPanel from './LocalReadPanel.vue'
 import {previewStories as kuroStories,previewStoryGroups as storyGroups,storyFrame,type KuroStory,type StoryChoice} from './kuro-stories'
+import {findOccasionFrame,quietOccasion,type OccasionScene,type OccasionPhase,type OccasionCue} from './occasion-scenes'
+import {nextOccasion,markOccasionShown,occasionKey} from './occasion-schedule'
+import OccasionPanel from './OccasionPanel.vue'
+import {todayKey} from './today-tasks'
+import {nextTaskReminder,markTaskReminder,taskScenesEnabled,taskScenePreference,type TaskReminderCue} from './occasion-task-live'
 import {theatreCues,expressionIds,demoEventPlans,demoGroups,demoLabels,demoLines,type LocalDemoEvent,type DemoEventId,type TheatreCue} from './kuro-motion'
 import {makeEvent} from '../integrations/mv3/event-v1.mjs'
 
@@ -78,13 +88,18 @@ const kuroSkin=shallowRef<SkinChoice>('black')
 const portalIcon=shallowRef<HTMLCanvasElement|null|undefined>(undefined)
 const windowMotion=shallowRef<{event:WindowCue;started:number}>()
 const windowTucked=ref(false)
+const windowEdges=ref(false),windowEdgesBusy=ref(false),windowEdgesError=ref('')
+const windowEdgeCue=shallowRef<{event:EdgeAction;started:number}>()
+let edgeListen:UnlistenFn|undefined, edgePollTimer=0, edgeSceneTimer=0, edgeRun=0
+let parkedPerch:{event:EdgeAction;until:number}|undefined
+let edgeNativeEpoch=-1
 let tuckedOverride=false
 let restoreInteractionListener:UnlistenFn|undefined
 let coverFailsafe=0
 function setWindowTucked(tucked:boolean){
   window.clearTimeout(coverFailsafe)
   if(tucked&&!tuckedOverride)coverFailsafe=window.setTimeout(()=>{
-    setWindowTucked(false);if(canSampleContext())void setContext(false)
+    setWindowTucked(false);if(windowEdges.value)void setWindowEdges(false);else if(canSampleContext())void setContext(false)
   },14000)
   if(tucked&&!tuckedOverride){
     leaveDock()
@@ -124,7 +139,32 @@ function playPortalPreview(){
   act(APP_PORTAL.pose,APP_PORTAL.ms)
 }
 const target=ref<HTMLButtonElement>()
-const {scale,offset,dragging,menu,begin,travel,end,resetPosition,ignoreClick,dock,dockShift,peekDock,leaveDock,recallDock}=usePetLayout(native,panel.value,target,error)
+function trustActive(){return !hidden.value&&!quiet.value&&!windowTucked.value&&!weatherFullScreen.value&&!menu.value&&!dragging.value&&!grab.value&&!dock.value&&!windowMotion.value&&!windowEdgeCue.value&&!occasionScene.value&&!theatre.value&&!demo.value&&!story.value&&!eventCue.value&&!weatherStage.performance.value&&!contextPlaying.value&&!keyPulse.value}
+const trust=usePetTrust(native,panel,trustActive)
+const trustShowcase=shallowRef<{started:number;relationship:{enabled:true;tier:'wary'|'observing'|'accepted'|'close'|'attached';phase:'calm'|'early'|'middle'|'late'|'repair'|'waiting';progress?:number}}>()
+const trustTierScenes=[['wary','警惕 · 收肩'],['observing','观察 · 悬爪'],['accepted','接受 · 慢眨'],['close','亲近 · 递额头'],['attached','黏人 · 贴蹭']] as const
+const trustRecoveryScenes=[['early','退避 · 收爪'],['middle','恢复中 · 偷看'],['late','恢复后 · 踩稳'],['repair','修复 · 探身'],['waiting','等待 · 放松']] as const
+function previewTrust(tier:typeof trustTierScenes[number][0],phase:typeof trustRecoveryScenes[number][0]|'calm'='calm'){
+ if(!panel.value||quiet.value||hidden.value)return
+ clearScene();update()
+ trustShowcase.value={started:performance.now(),relationship:{enabled:true,tier,phase,progress:phase==='repair'?.65:undefined}}
+}
+
+const careScene=shallowRef<{kind:'feed'|'play';id:number}>()
+async function playTrustCare(value:unknown){
+ if(value!=='feed'&&value!=='play'||!trustActive()||quiet.value)return
+ const care=await trust.startCare(value)
+ if(!care||!trustActive()||quiet.value)return
+ const cue=theatreCues.find(x=>x.id===(care.kind==='feed'?'eatFish':'pounce'))
+ if(cue){demonstrate(cue);careScene.value=care}
+}
+let trustPulseTimer=0
+function updateTrust(){void trust.status();if(panel.value)send('trust-changed')}
+function trustPointerDown(e:PointerEvent){trust.begin(e,(target.value?.getBoundingClientRect().width??0)*.55);begin(e)}
+function trustPointerMove(e:PointerEvent){trust.move(e);travel(e)}
+function trustPointerEnd(e:PointerEvent){trust.end(e,dragging.value);end(e)}
+function trustHeart(){trust.pulse(typeof lastNativeIdle==='number'&&lastNativeIdle<300000,quiet.value,!trustActive())}
+const {scale,offset,dragging,grab,cancelGrab,menu,begin,travel,end,resetPosition,ignoreClick,dock,dockShift,peekDock,leaveDock,recallDock}=usePetLayout(native,panel.value,target,error)
 const autoplay=ref(false),autoRunning=ref(false),partnerBusy=ref(false)
 const keyboard=ref(false),keyPulse=ref(false),nativeKeySerial=ref(0)
 const keyboardPrivacy=ref(false),privacyPending=ref(false)
@@ -205,6 +245,10 @@ function rightClick(){if(dock.value){recallDock();return}if(!panel.value)menu.va
 function clickPet(e:MouseEvent){
  if(ignoreClick(e))return
  if(dock.value){recallDock();return}
+ const relationship=trust.snapshot.value?.relationship
+ const ordinary=pet.value?.id==='inkcat'&&!quiet.value&&relationship?.phase==='calm'&&
+  !['sleep','drowsy','wake','hunt'].includes(pose.value)
+ if(trust.tap(e.isTrusted,trustTouchDelay(relationship,0.9+Math.random()*.2),ordinary?()=>{lastInput=performance.now()}:tap)){clearMouse();return}
  tap()
 }
 const pose=ref<Pose>('idle'), demo=ref(false), gaze=ref({x:0,y:0})
@@ -213,6 +257,10 @@ const labels={idle:'陪伴中',drowsy:'打瞌睡',sleep:'呼呼大睡',wake:'睡
 const theatre=ref<TheatreCue>();
 const expressions=theatreCues.filter(q=>expressionIds.some(id=>id===q.id));const stagedActions=theatreCues.filter(q=>!expressionIds.some(id=>id===q.id))
 const cueRun=ref(0);const eventCue=ref<DemoEventId>()
+const occasionScene=shallowRef<OccasionScene>();const occasionTouchedAt=ref<number>();const previewOccasionPhase=ref<OccasionPhase>('day');let occasionTimer=0;let liveOccasionTimer=0;let occasionRun=0
+let liveTaskCue:TaskReminderCue|undefined
+let failedOccasionKey='',failedTaskKey=''
+let localTaskAction:{id:string;expires:number}|undefined
 const story=ref<KuroStory>();const storyBeat=ref("");const storyQuestion=ref(false);const storyReply=ref("");let storyTimer=0
 const quietPoses:Pose[]=['wink','groom','stretch']
 const icons=[Globe,MousePointer2,Copy,ClipboardPaste,FileText,CheckCheck,TerminalSquare]
@@ -229,11 +277,11 @@ function chooseDemo(id:DemoEventId){
  const plan=demoEventPlans[id];act(plan.pose,plan.ms)
 }
 const weatherFullScreen=ref(!!document.fullscreenElement)
-const updateWeatherFullScreen=()=>{weatherFullScreen.value=!!document.fullscreenElement}
+const updateWeatherFullScreen=()=>{weatherFullScreen.value=!!document.fullscreenElement;if(weatherFullScreen.value&&occasionScene.value){clearScene();update()}}
 const weatherStage=useWeatherTheatre(
  liveWeather,
  computed(()=>quiet.value||hidden.value||weatherFullScreen.value||pet.value?.id!=='inkcat'),
- computed(()=>!!windowMotion.value||!!theatre.value||!!eventCue.value||demo.value||dragging.value||menu.value||partnerBusy.value||pose.value==='sleep'||pose.value==='type'),
+ computed(()=>!!windowMotion.value||!!windowEdgeCue.value||!!occasionScene.value||!!grab.value||!!theatre.value||!!eventCue.value||demo.value||dragging.value||menu.value||partnerBusy.value||pose.value==='sleep'||pose.value==='type'),
  !native||!panel.value,
 )
 function playWeather(code:number|string,night:boolean){
@@ -247,6 +295,7 @@ const bubble=computed(()=>{
   if (quiet.value || pose.value==='sleep'||autoRunning.value||menu.value) return ''
   if(weatherStage.performance.value)return weatherStage.performance.value.label
   if(line.value)return line.value
+  if(trust.memoryNudge.value&&trustActive())return trust.memoryNudge.value.topic==='rest'?'要不要歇一小会儿？':'要不要陪我玩一会儿？'
   if(pose.value==='wake')return '回来啦！'
   if(pose.value==='drowsy')return '眼皮有点重了……'
   if(pose.value==='recoil')return '哎呀，太近啦。'
@@ -260,7 +309,7 @@ let ambientDue=performance.now()+18000, ambientIndex=0, lastHunt=-Infinity
 let pointerHistory:CatPointerSample[]=[]
 let unlisten:UnlistenFn|undefined
 function neutral() {gaze.value={x:0,y:0};near=false;pointerHistory=[]}
-function clearScene(){ weatherStage.stop();if(native&&panel.value&&story.value)send('story-preview-stop');windowMotion.value=undefined;contextPlaying.value=false;keyPulse.value=false;practiceTap.value=undefined;autoRunning.value=false;theatre.value=undefined;eventCue.value=undefined;portalIcon.value=undefined;clearTimeout(storyTimer);story.value=undefined;storyBeat.value="";storyQuestion.value=false;storyReply.value="";
+function clearScene(){ trustShowcase.value=undefined;careScene.value=undefined;stopEdgeScene();if(occasionScene.value?.source==='preview'&&native&&panel.value)send('occasion-preview-stop');occasionScene.value=undefined;occasionTouchedAt.value=undefined;clearTimeout(occasionTimer);weatherStage.stop();if(native&&panel.value&&story.value)send('story-preview-stop');windowMotion.value=undefined;contextPlaying.value=false;keyPulse.value=false;practiceTap.value=undefined;autoRunning.value=false;theatre.value=undefined;eventCue.value=undefined;portalIcon.value=undefined;clearTimeout(storyTimer);story.value=undefined;storyBeat.value="";storyQuestion.value=false;storyReply.value="";
   line.value='';suggest.value=false;draft.value='';active.value=''
   gesture='idle';expires=0;demo.value=false;ambientDue=performance.now()+18000;neutral()
 }
@@ -303,6 +352,10 @@ function quick(){
   update()
 }
 function tap(){
+ if(occasionScene.value){
+  if(touchOccasion()&&native&&panel.value)send('occasion-touch',occasionScene.value.id)
+  return
+ }
   const sleeping=['sleep','drowsy','wake'].includes(pose.value)
   const hunting=pose.value==='hunt'
   clearScene();lastInput=performance.now()
@@ -351,7 +404,79 @@ function simulate(row:typeof events[number]){
   eventCue.value=row.event; cueRun.value++
   const plan=demoEventPlans[row.event]; act(plan.pose,plan.ms)
 }
+function playOccasion(cue:OccasionCue, source:OccasionScene['source']){
+ if(quiet.value||hidden.value||windowTucked.value||weatherFullScreen.value||dock.value)return false
+ const frame=findOccasionFrame(cue.id,0,cue.phase,window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+ if(!frame||!Number.isFinite(frame.ms)||frame.ms<=0)return false
+ clearScene()
+ const scene={...cue,source,started:performance.now()} satisfies OccasionScene
+ occasionScene.value=scene;cueRun.value++
+ const title=kuroStories.find(x=>x.id===cue.id)?.title
+ line.value=quietOccasion(cue.id)?'':title??''
+ act('notice',frame.ms+180)
+ occasionTimer=window.setTimeout(()=>{if(occasionScene.value===scene){clearScene();update()}},frame.ms+100)
+ return true
+}
+watch([quiet,hidden,windowTucked],([q,h,tucked])=>{
+ if(q||h||tucked){localTaskAction=undefined;if(occasionScene.value){clearScene();if(!h)update()}}
+},{flush:'sync'})
+function acknowledgeOccasion(scene:OccasionScene){
+ if(scene.source==='preview'||scene!==occasionScene.value||quiet.value||hidden.value||windowTucked.value||weatherFullScreen.value)return
+ try{
+  if(scene.source==='live'&&!markOccasionShown(taskStorage,scene))failedOccasionKey=scene.key
+  else if(taskStorage&&liveTaskCue?.key===scene.key)markTaskReminder(taskStorage,liveTaskCue,Date.now())
+ }catch{clearScene();update()}
+}
+function checkLiveOccasions(){
+ if(!native||panel.value||!pet.value||pet.value.id!=='inkcat'||!taskStorage)return
+ if(hidden.value||quiet.value||weatherFullScreen.value||windowTucked.value||dock.value||cueBusy()||weatherStage.performance.value||keyPulse.value||contextPlaying.value||autoRunning.value)return
+ try{
+  let pendingTask:TaskReminderCue|undefined
+  try{pendingTask=nextTaskReminder(taskStorage,Date.now())}catch{/* A damaged task store must not hide holiday or anniversary reminders. */}
+  const task=pendingTask?.key===failedTaskKey?undefined:pendingTask
+  if(task&&task.id!=='todo-soon'&&playOccasion(task,'task')){liveTaskCue=task;return}
+  if(localTaskAction){
+   const {id,expires}=localTaskAction;localTaskAction=undefined
+   if(taskScenesEnabled(taskStorage)&&performance.now()<expires&&playOccasion({id,phase:'day',key:'task-change-'+(++occasionRun)},'task'))return
+  }
+  const due=nextOccasion(taskStorage,new Date(),{main:true})
+  if(due&&due.key!==failedOccasionKey&&playOccasion(due,'live'))return
+  if(task&&playOccasion(task,'task'))liveTaskCue=task
+ }catch{/* Unreadable local reminders do not trigger anything. */}
+}
+function playLocalTaskAction(kind:unknown){
+ const id=kind==='add'?'todo-created':kind==='complete'?'todo-done':kind==='snooze'?'todo-snoozed':undefined
+ if(!id||quiet.value||hidden.value||windowTucked.value||weatherFullScreen.value)return
+ localTaskAction={id,expires:performance.now()+25_000};checkLiveOccasions()
+}
+function onOccasionStorage(e:StorageEvent){
+ if(!native||panel.value||![todayKey,occasionKey,taskScenePreference].includes(e.key??''))return
+ if(occasionScene.value?.source==='task'&&!taskScenesEnabled(taskStorage)){clearScene();update()}
+ checkLiveOccasions()
+}
+function touchOccasion(matching?:string){
+ const scene=occasionScene.value
+ if(!scene||matching&&matching!==scene.id||scene.phase!=='day'||occasionTouchedAt.value!==undefined)return false
+ const now=performance.now(),age=now-scene.started
+ const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches
+ if(scene.id==='anniversary-birthday'&&(reduced||age>=3050&&age<=5740)
+  ||scene.id==='anniversary-memorial'&&!reduced&&age>=3700&&age<=5000){
+  occasionTouchedAt.value=now;return true
+ }
+ return false
+}
+function receiveOccasionPreview(v:unknown){
+ if(!v||typeof v!=='object')return
+ const o=v as Partial<OccasionCue>
+ if(typeof o.id!=='string'||!['day','7d','3d','1d'].includes(o.phase??'')||!kuroStories.some(i=>i.id===o.id))return
+ playOccasion({id:o.id,phase:o.phase as OccasionPhase,key:'preview-'+(++occasionRun)},'preview')
+}
 function playStory(item:KuroStory){
+ if(findOccasionFrame(item.id,0,item.group==='待办'?'day':previewOccasionPhase.value,false)){
+  const phase=item.group==='待办'?'day':previewOccasionPhase.value
+  if(playOccasion({id:item.id,phase,key:'preview-'+(++occasionRun)},'preview')&&native&&panel.value)send('occasion-preview',{id:item.id,phase})
+  return
+ }
  if(quiet.value)return
  clearScene();lastInput=performance.now();story.value=item
  if(native&&panel.value)send('story-preview',item.id)
@@ -399,6 +524,7 @@ function dismiss(e:PointerEvent){
  if(menu.value&&!(e.target as Element).closest('[data-pet-menu]'))menu.value=false
 }
 function escape(e:KeyboardEvent){
+ if(e.code==='Escape'&&grab.value&&!editableTarget(e)){end();cancelGrab();e.preventDefault();return}
  if(!(menu.value||native&&panel.value)||editableTarget(e)||e.code!=='Escape')return
  if(menu.value)menu.value=false
  else if(native&&panel.value)void setPanel(false)
@@ -407,7 +533,7 @@ function editableTarget(e:KeyboardEvent){
   return e.composedPath().some(node=>node instanceof Element&&!!node.closest('input,select,textarea,[contenteditable],[role="textbox"],[role="searchbox"],[data-private]'))
 }
 function cueBusy(){
-  return !!(demo.value||menu.value||dragging.value||active.value||story.value||partnerBusy.value
+  return !!(demo.value||menu.value||dragging.value||grab.value||windowEdgeCue.value||active.value||story.value||occasionScene.value||partnerBusy.value
     ||theatre.value&&!autoRunning.value||eventCue.value&&!keyPulse.value&&!contextPlaying.value)
 }
 function playKeyCue(cue:FocusCue, fromNative=false, renderedKey?:PracticeKey) {
@@ -517,7 +643,7 @@ function acceptContext(enabled:boolean){
   pendingForeground=undefined
   contextDue=performance.now()+1750
   contextEnabled.value=enabled
-  if(!enabled){setWindowTucked(false);acceptIcons([false,false])}
+  if(!enabled){if(!windowEdges.value)setWindowTucked(false);acceptIcons([false,false])}
   if(!enabled&&contextPlaying.value){clearScene();update()}
 }
 async function setContext(enabled:boolean){
@@ -536,6 +662,90 @@ async function setContext(enabled:boolean){
   }finally{contextPending.value=false}
 }
 watch(quiet,on=>{if(on&&native&&panel.value)void setContext(false)},{flush:'sync'})
+function stopEdgeScene(){
+ window.clearTimeout(edgeSceneTimer);windowEdgeCue.value=undefined;parkedPerch=undefined
+}
+function edgeBlocked(){
+ return hidden.value||quiet.value||windowTucked.value||pose.value==='sleep'||pose.value==='drowsy'||!!dock.value||dragging.value||!!grab.value||!!menu.value||
+  !!(occasionScene.value||story.value||theatre.value||demo.value||eventCue.value||weatherStage.performance.value||keyPulse.value||partnerBusy.value)
+}
+function playEdgeScene(event:EdgeAction,preview=false){
+ if(!preview&&edgeBlocked()||quiet.value||hidden.value)return false
+ const span=windowEdgeDurationMs(event)
+ if(!span)return false
+ window.clearTimeout(edgeSceneTimer)
+ const scene={event,started:performance.now()}
+ windowEdgeCue.value=scene
+ edgeSceneTimer=window.setTimeout(()=>{
+  if(windowEdgeCue.value!==scene)return
+  windowEdgeCue.value=undefined
+  const queued=parkedPerch;parkedPerch=undefined
+  if(queued&&queued.until>performance.now())playEdgeScene(queued.event)
+ },span+40)
+ return true
+}
+function acceptWindowEdges(enabled:boolean){
+ if(enabled===windowEdges.value)return
+ edgeRun++;edgeNativeEpoch=-1;window.clearTimeout(edgePollTimer)
+ windowEdges.value=enabled
+ if(!enabled){stopEdgeScene();setWindowTucked(false)}
+ else if(!panel.value)void pollWindowEdges(edgeRun)
+}
+async function setWindowEdges(on:boolean){
+ if(!native||on&&(!panel.value||quiet.value||hidden.value)||windowEdgesBusy.value)return
+ if(!on)acceptWindowEdges(false)
+ windowEdgesBusy.value=true;windowEdgesError.value=''
+ try{
+  const granted=await invoke<boolean>('window_edges_set',{on})===true
+  if(granted&&(quiet.value||hidden.value)){await invoke('window_edges_set',{on:false});acceptWindowEdges(false)}
+  else acceptWindowEdges(granted)
+  if(on&&!granted)windowEdgesError.value='未能开启，请让桌宠保持可见，并在此窗口重试。'
+ }catch{acceptWindowEdges(false);windowEdgesError.value='窗口互动状态未同步，请重新打开设置。'}
+ finally{windowEdgesBusy.value=false}
+}
+async function pollWindowEdges(run:number){
+ if(run!==edgeRun||!native||panel.value||!windowEdges.value||hidden.value||quiet.value)return
+ let hot=false
+ try{
+  // When parked or dragging, the artwork is translated; do not call this window-relative contact source.
+  const art=target.value?.querySelector('canvas.kuro-art')
+  const canvas=art&&!dock.value&&!dragging.value?canvasFraction(art.getBoundingClientRect(),window.innerWidth,window.innerHeight):undefined
+  const packet=decodeEdgeTick(await invoke<unknown>('window_edges_take',{canvas:canvas??[0,0,0,0]}))
+  if(run!==edgeRun||!windowEdges.value||hidden.value||quiet.value)return
+  if(packet&&packet.epoch>=edgeNativeEpoch){
+   if(packet.epoch!==edgeNativeEpoch){edgeNativeEpoch=packet.epoch;stopEdgeScene()}
+   hot=packet.hot
+   const event=packet.event
+   if(event?.kind==='fullscreen'){stopEdgeScene();setWindowTucked(true)}
+   else if(event?.kind==='clear'){stopEdgeScene();setWindowTucked(false)}
+   else if(event&&(event.kind==='yield'||event.kind==='perch'||event.kind==='release')){
+    if(event.kind==='release'){
+     parkedPerch=undefined
+     const before=windowEdgeCue.value
+     if(before?.event.kind==='perch'&&!playEdgeScene({...event,contact:before.event.contact,fromAgeMs:performance.now()-before.started}))stopEdgeScene()
+    }else if(event.kind==='perch'&&windowEdgeCue.value?.event.kind==='yield'){
+     parkedPerch={event,until:performance.now()+1250}
+    }else if(!edgeBlocked()){
+     if(contextPlaying.value||autoRunning.value){clearScene();update()}
+     playEdgeScene(event)
+    }
+   }
+  }
+ }catch{if(run===edgeRun){stopEdgeScene();setWindowTucked(false)}}
+ if(run===edgeRun&&windowEdges.value&&!hidden.value&&!quiet.value)edgePollTimer=window.setTimeout(()=>void pollWindowEdges(run),hot&&!eco.value?75:240)
+}
+function previewEdge(kind:'yield'|'perch'){
+ clearScene();update()
+ playEdgeScene({kind,side:'right',contact:{u:.71,v:.64},strength:'soft'},true)
+}
+watch([quiet,hidden,dragging,dock],([q,h,drag,parked])=>{
+ if(q||h||drag||parked)stopEdgeScene()
+ if((q||h)&&native&&windowEdges.value)void setWindowEdges(false)
+},{flush:'sync'})
+watch(pose,value=>{if(value==='sleep'||value==='drowsy')stopEdgeScene()},{flush:'sync'})
+watch(dragging,active=>{if(active){clearScene();clearMouse();clearLiveKey();lastInput=performance.now()}},{flush:"sync"})
+watch([hidden,quiet,windowTucked],([h,q,w])=>{if(h||q||w){end();cancelGrab()}},{flush:'sync'})
+
 function canSampleContext(){
   return native&&!panel.value&&contextEnabled.value&&!hidden.value&&!quiet.value
 }
@@ -657,7 +867,7 @@ watch(quiet,on=>{
 // The compact window is the sole scheduler for the native pair. Never synthesize input.
 const available=computed(()=>canRotate({
  enabled:autoplay.value,hidden:hidden.value,quiet:quiet.value,dragging:dragging.value,
- busy:!!(weatherStage.performance.value||menu.value||active.value||story.value||eventCue.value||theatre.value||demo.value||partnerBusy.value||pose.value!=='idle'),
+ busy:!!(weatherStage.performance.value||menu.value||active.value||story.value||occasionScene.value||eventCue.value||theatre.value||demo.value||partnerBusy.value||pose.value!=='idle'),
  resting:pose.value==='sleep'||pose.value==='drowsy'
 }))
 function stopAutomatic(){
@@ -688,9 +898,21 @@ function attachRoom(){
       eco.value=v.eco===true;autoplay.value=v.auto===true;keyboard.value=v.keyboard===true
       keyboardPrivacy.value=v.keyPrivacy===true
       if(quiet.value!==(v.quiet===true))toggleQuiet()
+    }else if(native&&!panel.value&&data.type==='trust-care'){
+      void playTrustCare(v)
+    }else if(native&&!panel.value&&data.type==='trust-changed'){
+      void trust.status()
     }else if(!panel.value&&data.type==='busy'){
       partnerBusy.value=v===true
       if(partnerBusy.value)stopAutomatic()
+    }else if(native&&!panel.value&&data.type==='task-action'){
+      playLocalTaskAction(v)
+    }else if(native&&!panel.value&&data.type==='occasion-touch'&&occasionScene.value?.source==='preview'&&typeof v==='string'){
+      touchOccasion(v)
+    }else if(!panel.value&&data.type==='occasion-preview-stop'){
+      if(occasionScene.value?.source==='preview'){clearScene();update()}
+    }else if(!panel.value&&data.type==='occasion-preview'){
+      if(!hidden.value&&!quiet.value)receiveOccasionPreview(v)
     }else if(!panel.value&&data.type==='story-preview-stop'){
       if(story.value){clearScene();update()}
     }else if(!hidden.value&&!quiet.value){
@@ -712,7 +934,7 @@ function attachRoom(){
  }
  if(panel.value)send('ready')
 }
-function panelGone(){if(panel.value){send('busy',false);if(story.value)send('story-preview-stop')}}
+function panelGone(){if(panel.value){send('busy',false);if(occasionScene.value?.source==='preview')send('occasion-preview-stop');if(story.value)send('story-preview-stop')}}
 async function poll(id:number){
   if(hidden.value||!native||id!==epoch)return
   try {
@@ -740,11 +962,12 @@ function visibility(hide=document.hidden){
     ambientContext.reset();lastNativeIdle=null
     if(native&&!panel.value)keyboard.value=false
     if(native&&!panel.value&&contextEnabled.value)void setContext(false)
-    menu.value=false;end();clearScene();panelGone();return
+    trust.clear();menu.value=false;end();clearScene();panelGone();return
   }
-  lastInput=performance.now();lastSample=-Infinity;update();void poll(epoch)
+  lastInput=performance.now();lastSample=-Infinity;update();checkLiveOccasions();void poll(epoch)
 }
 function visibilityChanged(){visibility(document.hidden)}
+watch(()=>trustActive()&&!quiet.value,(active,was)=>{if(was&&!active)trust.pauseAttendance()},{flush:"post"})
 onMounted(async()=>{
   try {
     pets.value=await readPets()
@@ -757,6 +980,7 @@ onMounted(async()=>{
     })
   }
   if(native){
+    try{edgeListen=await listen<boolean>('window-edges-enabled',e=>acceptWindowEdges(e.payload));acceptWindowEdges(await invoke<boolean>('window_edges_enabled')===true)}catch{acceptWindowEdges(false)}
     if(panel.value){
       void setupPassThrough()
       window.addEventListener('focus',setupPassThrough)
@@ -770,6 +994,8 @@ onMounted(async()=>{
     }catch{acceptIcons([false,false])}
   }
   attachRoom()
+  if(native){void trust.status();if(!panel.value)trustPulseTimer=window.setInterval(trustHeart,30000)}
+  if(native&&!panel.value){window.addEventListener('storage',onOccasionStorage);checkLiveOccasions();liveOccasionTimer=window.setInterval(checkLiveOccasions,15000)}
   window.addEventListener('pagehide',panelGone)
   window.addEventListener('pointerdown',dismiss,true)
   window.addEventListener('keydown',escape)
@@ -784,7 +1010,7 @@ onMounted(async()=>{
   document.addEventListener('visibilitychange',visibilityChanged)
  document.addEventListener('fullscreenchange',updateWeatherFullScreen)
 })
-onUnmounted(()=>{
+onUnmounted(()=>{window.clearInterval(trustPulseTimer);trust.clear();edgeRun++;window.clearTimeout(edgePollTimer);stopEdgeScene();edgeListen?.();clearInterval(liveOccasionTimer);clearTimeout(occasionTimer);window.removeEventListener('storage',onOccasionStorage);
   window.clearTimeout(coverFailsafe);++passThroughRead;window.removeEventListener('focus',setupPassThrough);clearLiveKey();visibility(true);unlisten?.();restoreInteractionListener?.();contextListen?.();iconListen?.();window.removeEventListener('pointermove',move);window.removeEventListener('pointerdown',noteMouse);window.removeEventListener('pointerup',noteMouse)
   window.removeEventListener('pointercancel',clearMouse);window.removeEventListener('blur',clearMouse)
   window.removeEventListener('pointerout',leaveWindow);clearMouse()
@@ -834,9 +1060,9 @@ onUnmounted(()=>{
           <i v-for="n in 5" :key="n">✦</i>
         </div>
         <div class="float" aria-live="polite"><span id="bubble" v-if="bubble">{{bubble}}</span></div>
-        <button id="pet" :aria-label="'轻触'+pet.name" ref="target" :style="{translate:(offset[0]+dockShift)+'px '+offset[1]+'px'}" @pointerenter="peekPetEdge" @pointerleave="leaveDock" @pointerdown="begin" @pointermove="travel" @pointerup="end" @pointercancel="end" @lostpointercapture="end" @click="clickPet" @contextmenu.prevent="rightClick">
+        <button id="pet" :aria-label="'轻触'+pet.name" ref="target" :style="{translate:(offset[0]+dockShift)+'px '+offset[1]+'px'}" @pointerenter="peekPetEdge" @pointerleave="leaveDock" @pointerdown="trustPointerDown" @pointermove="trustPointerMove" @pointerup="trustPointerEnd" @pointercancel="trustPointerEnd" @lostpointercapture="trustPointerEnd" @click="clickPet" @contextmenu.prevent="rightClick">
           <span class="shadow"></span>
-          <KuroCanvas v-if="pet.id==='inkcat'" :pose="pose" :x="gaze.x" :y="gaze.y" :skin="kuroSkin" @skin-fallback="kuroSkin='black'" :paused="hidden" :quiet="quiet" :eco="eco" :cue="theatre?.id" :cue-run="cueRun" :event-cue="eventCue" :portal-icon="portalIcon" :wardrobe="weatherLayer" :weather-scene="weatherStage.performance.value" :window-cue="windowMotion" :dock="dock" :key-active="keyPulse" :pointer="pointer" :practice-key="practiceTap" :native-typing="keyPulse&&eventCue==='typing'" :key-serial="nativeKeySerial"/><img v-else draggable="false" :src="sprite" :alt="pet.name+' · '+labels[pose]">
+          <KuroCanvas v-if="pet.id==='inkcat'" :pose="pose" :x="gaze.x" :y="gaze.y" :skin="kuroSkin" @skin-fallback="kuroSkin='black'" :paused="hidden" :quiet="quiet" :eco="eco" :cue="theatre?.id" :cue-run="cueRun" :event-cue="eventCue" :portal-icon="portalIcon" :wardrobe="weatherLayer" :weather-scene="weatherStage.performance.value" :window-cue="windowMotion" :physical-edge-cue="windowEdgeCue" :dock="dock" :key-active="keyPulse" :pointer="pointer" :grab="grab" :trust-snapshot="trustShowcase?.relationship??trust.snapshot.value?.relationship" :trust-intent="trust.intent.value" :trust-retreat="trust.retreat.value" :trust-touch="trustShowcase?{started:trustShowcase.started,delayMs:230}:trust.touch.value" :trust-care="careScene" :trust-blocked="quiet||(!trustShowcase&&!trustActive())" @trust-receipt="trust.receipt" :occasion="occasionScene" :occasion-touched-at="occasionTouchedAt" @occasion-shown="acknowledgeOccasion" :practice-key="practiceTap" :native-typing="keyPulse&&eventCue==='typing'" :key-serial="nativeKeySerial"/><img v-else draggable="false" :src="sprite" :alt="pet.name+' · '+labels[pose]">
           <span v-if="pose==='sleep'&&!quiet" class="zz" aria-label="呼噜">z <sup>z</sup> <sup>Z</sup></span>
         </button>
       </div>
@@ -845,7 +1071,8 @@ onUnmounted(()=>{
     <aside v-if="panel" class="settings-content">
       <section v-show="settingsSection==='today'" role="tabpanel" id="settings-panel-today" data-settings-panel="today" aria-labelledby="settings-tab-today" tabindex="0">
         <div class="settings-group"><CalendarWorkspace/></div>
-        <div class="settings-group"><TodayLocalPanel :muted="quiet||hidden" :task-storage="taskStorage" :live-weather="liveWeather" /></div>
+        <div class="settings-group"><OccasionPanel :storage="taskStorage" /></div>
+        <div class="settings-group"><TodayLocalPanel :muted="quiet||hidden" :desktop="native" :task-storage="taskStorage" :live-weather="liveWeather" @task-action="native&&panel&&send('task-action',$event)" /></div>
       </section>
       <section v-show="settingsSection==='pet'" role="tabpanel" id="settings-panel-pet" data-settings-panel="pet" aria-labelledby="settings-tab-pet" tabindex="0">
       <h2>桌宠</h2>
@@ -905,6 +1132,13 @@ onUnmounted(()=>{
         </button>
         <p>只在本机识别前台应用：浏览器、Office、微信／QQ、资源管理器、Codex、编辑器和 LanRAG。不读取标题、网页或输入。安静、隐藏或退出后关闭，再显示时可手动开启。</p>
         <p v-if="contextWarning" role="status">{{contextWarning}}</p>
+        <button id="window-edges" :aria-pressed="windowEdges" :disabled="windowEdgesBusy||quiet&&!windowEdges" @click="setWindowEdges(!windowEdges)">
+          <span>窗口与屏幕互动</span><small>{{windowEdgesBusy?'正在更新':windowEdges?'本次会话已开启':'默认关闭'}}</small>
+        </button>
+        <p v-if="windowEdgesError" role="alert">{{windowEdgesError}}</p>
+        <p>只看同屏前台窗口的可见边缘，不读标题、画面或内容。</p>
+        <TrustPanel :snapshot="trust.snapshot.value" :can-control="native&&panel&&!hidden" @changed="updateTrust" @care="send('trust-care',$event)" />
+        <p v-if="trust.unavailable.value" role="status">本机亲近度暂不可用；小猫仍可正常使用。</p>
         <div v-if="contextEnabled" aria-label="原图标联动">
           <button :aria-pressed="iconGrant[0]" :disabled="iconPending" @click="setIcon(0)">微信原图标</button>
           <button :aria-pressed="iconGrant[1]" :disabled="iconPending" @click="setIcon(1)">Codex 原图标</button>
@@ -923,6 +1157,14 @@ onUnmounted(()=>{
       </button>
       <p class="hint">静置 3 分钟打盹，8 分钟入睡</p>
       <div v-if="pet.actions.hunt" class="showroom" aria-label="猫咪动作预览">
+        <h3>窗口互动预演</h3>
+        <details class="settings-group">
+          <summary>亲近度动作预演（不改变关系）</summary>
+          <button v-for="[state,label] in trustTierScenes" :key="state" type="button" :data-trust-preview="state" :disabled="quiet" @click="previewTrust(state)">{{label}}</button>
+          <button v-for="[state,label] in trustRecoveryScenes" :key="state" type="button" :data-trust-preview="state" :disabled="quiet" @click="previewTrust('accepted',state)">{{label}}</button>
+        </details>
+        <button type="button" data-edge-preview="yield" :disabled="quiet" @click="previewEdge('yield')">窗边让位</button>
+        <button type="button" data-edge-preview="perch" :disabled="quiet" @click="previewEdge('perch')">窗沿探头</button>
         <h3>动作小剧场<button id="autoplay" :aria-pressed="autoplay" :disabled="quiet&&!autoplay" @click="toggleAuto"><component :is="autoplay?Pause:Play"/>{{autoplay?'暂停轮播':'自动轮播'}}</button></h3>
         <button v-for="cue in stagedActions" :key="cue.id" :data-pose-demo="cue.id" :title="cue.hint" :disabled="quiet" :aria-pressed="theatre?.id===cue.id" @click="demonstrate(cue)">{{cue.label}}</button>
         <div class="facial-actions" aria-label="细节表情">
@@ -957,6 +1199,7 @@ onUnmounted(()=>{
     </div>
     <details class="story-drawer" id="kuro-stories">
       <summary>情景小剧场 <span>{{kuroStories.length}} 个手动预演</span></summary>
+<label class="occasion-preview-phase">节日／纪念日预演阶段 <select v-model="previewOccasionPhase"><option value="day">当天</option><option value="7d">提前 7 天</option><option value="3d">提前 3 天</option><option value="1d">提前 1 天</option></select></label>
       <div v-if="story" class="story-note" aria-live="polite">
         <p v-if="!storyQuestion" role="status" class="story-beat">{{storyBeat}}</p>
         <template v-else>
@@ -965,12 +1208,12 @@ onUnmounted(()=>{
         </template>
       </div>
       <p v-else-if="storyReply" class="story-note story-reply" aria-live="polite">{{storyReply}}</p>
-      <p v-else class="story-safe">以下均为手动预演，不读取应用内容，也不创建真实提醒。</p>
+      <p v-else class="story-safe">手动预演不创建真实提醒。节日、纪念日和本地待办的桌面实况在「今日」启用；同步中、同步失败和外部变更仅供预演。生日蜡烛亮起时可轻触小猫吹灭。</p>
       <div class="story-board">
         <details v-for="group in storyGroups" :key="group" class="story-group" :open="group==='Codex'">
           <summary>{{group}} <small>{{kuroStories.filter(s=>s.group===group).length}}</small></summary>
           <div class="story-group-actions">
-            <button v-for="item in kuroStories.filter(s=>s.group===group)" :key="item.id" :data-story="item.id" :disabled="quiet" :aria-pressed="story?.id===item.id" @click="playStory(item)">{{item.title}}</button>
+            <button v-for="item in kuroStories.filter(s=>s.group===group)" :key="item.id" :data-story="item.id" :disabled="quiet" :aria-pressed="story?.id===item.id||occasionScene?.source==='preview'&&occasionScene.id===item.id" @click="playStory(item)">{{item.title}}</button>
           </div>
         </details>
       </div>
@@ -992,6 +1235,8 @@ onUnmounted(()=>{
 .key-practice{display:grid;gap:4px;margin-block:8px;padding:9px 11px;border:1px dashed var(--line,#b4c9c2);border-radius:8px;color:inherit}
 .key-practice:focus{outline:2px solid var(--accent,#578b7b);outline-offset:2px}
 .key-practice small{opacity:.78}
+.occasion-preview-phase{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin:.65rem 0;color:var(--ink)}
+.occasion-preview-phase select{min-width:6.5rem;color:inherit;background:var(--card,var(--paper));border:1px solid var(--line);border-radius:.4rem;padding:.3rem}
 .story-group{min-width:0;border:1px solid var(--line);border-radius:8px;align-self:start}
 .story-group summary{padding:7px 9px;cursor:pointer}
 .story-group summary small{opacity:.68;margin-inline-start:4px}

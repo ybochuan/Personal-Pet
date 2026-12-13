@@ -1,4 +1,4 @@
-import {demoEventPlans,eventPose,theatreCues,theatreFrame,sceneBeat,sceneKind,linkBeat,fishMeal,biteHollows,type SceneCue,type DemoEventId} from './kuro-motion.ts'
+import {demoEventPlans,eventPose,theatreCues,theatreFrame,readingBeat,bookLeaf,browseBeat,sceneBeat,sceneKind,linkBeat,fishMeal,biteHollows,pondCatch,lineFishing,type SceneCue,type DemoEventId} from './kuro-motion.ts'
 function smooth(u:number){
  const v=Math.max(0,Math.min(1,u));return v*v*(3-2*v)
 }
@@ -83,32 +83,49 @@ export function drawSceneProps(c:CanvasRenderingContext2D,id:SceneCue,t:number){
   path(c,'#40736C','#244A4A',[122,225,181,237,249,221,247,263,184,276,123,265])
   path(c,'#FFF2CE','#B38658',[126,220,179,230,184,269,125,258])
   path(c,'#FFF7DD','#B38658',[179,230,244,218,246,256,184,269])
-  // The reader tracks a line; a turning leaf uncovers a new chapter on the right.
+  // Let the highlight trail the eyes, skipping the gutter and fading on line return.
   if(id==='read'){
-   const x=184+84*theatreFrame(id,t).yaw
-   const y=237+14*smooth((t-.3)/2.6)-Math.abs(x-184)*.2
-   box(c,x-12,y-2,24,6,3,'#F6CB6A')
-  }else if(b.page>.1){
+   const {scan,row}=readingBeat(t),right=scan>.5
+   const x=right?203+44*(scan-.5):144+34*scan
+   const y=right?239+12*row-(x-195)*.21:231+14*row+(x-135)*.21
+   c.save()
+   c.globalAlpha*=smooth((t-.19)/.2)*smooth(Math.abs(scan-.5)/.12)*smooth(Math.abs(row-.5)/.38)
+   box(c,x-9,y-3,18,6,3,'#F6CB6A')
+   const slope=right?-1:1
+   c.beginPath();c.moveTo(x-8,y+4-1.6*slope);c.lineTo(x+8,y+4+1.6*slope)
+   c.strokeStyle='#CD783F';c.lineWidth=1.5;c.stroke()
+   c.restore()
+  }else{
    path(c,'#DA8062','#985242',[220,222,231,220,232,238,226,234,221,240])
   }
   c.lineWidth=1.9;c.strokeStyle='#A77C50'
   for(let i=0;i<4;i++){
    c.beginPath();c.moveTo(135,231+7*i);c.lineTo(169,238+7*i)
-   const end=b.page>.1&&i<2?214:233
+   const end=id==='turnPage'&&i<2?214:233
    c.moveTo(195,239+6*i);c.lineTo(end,239+6*i-(end-195)*.21);c.stroke()
   }
-  if(id==='turnPage'&&b.page>0){
+  if(id==='turnPage'){
    // Fixed spine; a curled edge rises, turns edge-on, then lands flush on the left.
-   const sweep=b.page*Math.PI, curl=Math.sin(sweep), x=185+59*Math.cos(sweep),y=218+2*b.page-24*curl
+   const {x,y,curl,peel,footX,footY}=bookLeaf(t)
+   // Shadow stays on the paper while the free edge crosses the spine.
+   c.save();c.globalAlpha*=.28*curl
+   path(c,'#9E6D39','#9E6D39',[179,230,x+8*curl,224,footX+6*curl,255,184,269])
+   c.restore()
    c.beginPath();c.moveTo(179,230);c.quadraticCurveTo((179+x)/2+13*curl,(230+y)/2-18*curl,x,y)
-   c.lineTo(x+2-3*b.page,y+38);c.quadraticCurveTo((184+x)/2+9*curl,(307+y)/2-6*curl,184,269)
+   c.lineTo(footX,footY);c.quadraticCurveTo((184+footX)/2+9*curl,(269+footY)/2-6*curl,184,269)
    c.closePath();c.fillStyle=b.page<.5?'#FFF9E5':'#FFEDC1';c.fill();c.strokeStyle='#AF895F';c.stroke()
-   if(Math.abs(x-182)>15)for(let i=0;i<3;i++){
-    c.beginPath();c.moveTo(182+(x-182)*.17,238+i*8-curl*6)
-    c.lineTo(182+(x-182)*.82,y+10+i*8);c.stroke()
+   c.save();c.clip()
+   if(peel>0)path(c,'#F6D890','#BD965A',[x-15*peel,y+5*peel,x,y,x,y+17*peel])
+   c.globalAlpha*=smooth((Math.abs(x+footX-364)/2-7)/14)
+   for(let i=0;i<3;i++){
+    const f=.25+i*.21,edge=x+(footX-x)*f
+    c.beginPath();c.moveTo(182+(edge-182)*.17,238+i*8-curl*6)
+    c.lineTo(182+(edge-182)*.82,y+(footY-y)*f);c.stroke()
    }
+   c.restore()
   }
  }else if(kind==='screen'){
+  const cursor=browseBeat(t)
   box(c,76,204,125,76,9,'#3D505E','#232F40');box(c,83,212,111,58,4,'#F2FAFC')
   c.save();c.beginPath();c.roundRect(83,212,111,58,4);c.clip()
   box(c,83,212,111,15,2,'#6099AD')
@@ -117,18 +134,40 @@ export function drawSceneProps(c:CanvasRenderingContext2D,id:SceneCue,t:number){
   c.save();c.beginPath();c.rect(85,227,106,42);c.clip()
   for(let i=0;i<4;i++){
    const y=230+i*29-b.scroll*54
+   const hover=Math.max(0,1-Math.abs(cursor.y-y-8)/13)
+   c.save();c.globalAlpha*=.76*hover
+   box(c,88,y-2,97,23,4,'#FBE5A8')
+   c.restore()
    box(c,91,y,29,19,3,['#F8D0AD','#C4DFD1','#AFD6EB','#E3CCE9'][i])
    if(i%2)box(c,100,y+4,11,11,5.5,'#548D80')
    else path(c,'#FFF9E5','#FFF9E5',[96,y+14,102,y+7,107,y+12,111,y+9,115,y+14])
    box(c,126,y+1,49-i*5,4,2,'#4D7179');box(c,126,y+9,57,3,2,'#ACC1CA');box(c,126,y+15,36,3,2,'#ACC1CA')
   }
-  c.restore();box(c,188,229,2,36,1,'#CBDDE0');box(c,188,230+b.scroll*25,2,9,1,'#67909C');c.restore()
+  c.restore();box(c,188,229,2,36,1,'#CBDDE0');box(c,188,230+b.scroll*25,2,9,1,'#67909C')
+  const {x,y,stroke}=cursor
+  c.save();c.globalAlpha*=smooth((t-.09)/.2)*smooth((3.2-t)/.29)
+  if(stroke>0){
+   c.save();c.globalAlpha*=stroke;c.lineWidth=1.8;c.strokeStyle='#DB8139'
+   c.beginPath();c.arc(x,y,7,0,Math.PI*2);c.stroke();c.restore()
+  }
+  c.lineWidth=1.35
+  path(c,'#FFFEF7','#2B404D',[x,y,x+1,y+11,x+4,y+8,x+7,y+12,x+10,y+10,x+7,y+6,x+11,y+6])
+  c.restore();c.restore()
   path(c,'#6D8595','#324553',[76,280,201,280,215,288,63,288])
  }else if(kind==='plate'){
+  // The plate and fish never scale. Crumbs travel out of the *current* hollow.
+  const m=fishMeal(t),bite=biteHollows[m.bites-1]
+  c.save()
+  if(m.reach>.85){
+   // Reveal the actual muzzle over the food, not a painted second mouth.
+   const q=theatreFrame(id,t),x=184+7.5*q.yaw+30.2*Math.sin(q.yaw*.5)
+   const y=126+q.headY+4.8*q.pitch+60*smooth(q.lie)+22
+   c.beginPath();c.rect(0,0,360,320);c.moveTo(x+10,y);c.arc(x,y,10,0,Math.PI*2,true);c.clip()
+  }
   c.fillStyle='#EBE9DF';c.strokeStyle='#789389';c.beginPath();c.ellipse(180,255,54,20,0,0,Math.PI*2);c.fill();c.stroke()
   c.strokeStyle='#B9C7B7';c.lineWidth=1.5;c.beginPath();c.ellipse(180,251,44,14,0,0,Math.PI*2);c.stroke()
   fish(c,180,247,1.1,b.bites)
-  const m=fishMeal(t),bite=biteHollows[m.bites-1]
+  c.restore()
   if(bite&&m.crumb>.04){
    c.fillStyle='#D37E52'
    for(let i=-1;i<=1;i++){
@@ -136,36 +175,81 @@ export function drawSceneProps(c:CanvasRenderingContext2D,id:SceneCue,t:number){
    }
   }
   for(let j=0;j<b.bites;j++)box(c,180+biteHollows[j].x,260+j%2*3,4,3,1,'#BA7867')
+  if(m.swallow){
+   // A small pulse slides down the throat after the last chew.
+   c.save();c.globalAlpha*=m.swallow
+   const y=154+35*smooth((t-2.87)/.4)
+   c.strokeStyle='#ddaa84';c.lineWidth=3
+   c.beginPath();c.moveTo(175,y);c.quadraticCurveTo(184,y+8,193,y);c.stroke()
+   c.restore()
+  }
  }else if(kind==='pond'||kind==='rod'){
+  const p=kind==='pond'?pondCatch(t):undefined
+  c.save()
+  if(p&&p.reach>.04){
+   const {x,y}=p.paw
+   c.beginPath();c.rect(0,0,360,320);c.moveTo(x+6,y);c.arc(x,y,6,0,Math.PI*2,true);c.clip()
+  }
   c.fillStyle='#B3E5DD';c.strokeStyle='#538E89';c.beginPath();c.ellipse(172,257,97,29,0,0,Math.PI*2);c.fill();c.stroke()
   c.strokeStyle='#6CACAA'
   for(let j=0;j<3;j++){
    c.beginPath();c.ellipse(143+48*j,262+4*(j%2),10+j*4+2*Math.sin(t*4+j),3,0,0,Math.PI*2);c.stroke()
   }
-  if(kind==='pond'){
-   const dash=smooth((t-.32)/.58)
-   const x=127+13*b.lift+(1-dash)*(51+12*Math.sin(t*5))
-   const y=255-22*dash-9*b.lift
-   fish(c,x,y,.9,0,Math.sin(t*12)*(1-b.lift)*3,'gold')
-   // The splash stays at impact while the catch settles in the paw.
-   if(b.splash>.01){
+  c.restore()
+  if(p){
+   const ripple=smooth((t-.87)/.87)
+   if(ripple>0&&ripple<1){
+    c.save();c.globalAlpha*=1-ripple
+    c.strokeStyle='#478d9e'
+    c.beginPath();c.ellipse(127,243,9+41*ripple,3+8*ripple,0,0,Math.PI*2);c.stroke()
+    c.restore()
+   }
+   fish(c,p.x,p.y,.9,0,Math.sin(t*12)*(3-2*p.hold),'gold')
+   // Droplets fall back into the pond, not backwards into the rising paw.
+   if(p.splash>.01){
     c.strokeStyle='#448D9A';c.fillStyle='#B7EAF4'
-    c.beginPath();c.ellipse(127,243,16+24*b.splash,3+4*b.splash,0,0,Math.PI*2);c.stroke()
     for(const d of [-1,1])for(let i=0;i<3;i++){
-     const dx=(19+10*i)*b.splash,dy=(42-10*i)*b.splash
-     c.beginPath();c.ellipse(127+d*dx,243-dy,2.5*b.splash,5*b.splash,-d*.45,0,2*Math.PI);c.fill();c.stroke()
+     const u=Math.min(1,(t-.87)/(.57+i*.09))
+     if(u===1)continue
+     const dx=7+(20+23*i)*u,dy=(40-10*i)*4*u*(1-u)
+     c.beginPath();c.ellipse(127+d*dx,243-dy,2.5*p.splash,5*p.splash,d*(2*u-1)*.6,0,2*Math.PI);c.fill();c.stroke()
+    }
+   }
+   if(p.hold>.06&&t<2.25){
+    c.fillStyle='#74c1cf'
+    for(let i=0;i<3;i++){
+     const u=Math.max(0,Math.min(1,(t-1.34-i*.22)/.4))
+     if(u>0&&u<1){
+      const y=p.y+10+(244-p.y-10)*u*u
+      c.beginPath();c.ellipse(p.x+12*(i-1),y,2,3.8,0,0,Math.PI*2);c.fill()
+     }
     }
    }
   }else{
-   const bite=Math.max(0,1-Math.abs(t-1.79)*6), tipY=166-43*b.lift+3*bite, lureY=254-75*b.lift+7*bite
-   const paw=theatreFrame(id,t).paw,gripX=164+45*paw,gripY=235-22*paw
-   c.strokeStyle='#A6754D';c.lineWidth=4;c.beginPath();c.moveTo(gripX,gripY);c.quadraticCurveTo(154,tipY-20,121,tipY);c.stroke()
-   c.strokeStyle='#486877';c.lineWidth=1.8;c.beginPath();c.moveTo(121,tipY);c.quadraticCurveTo(123+9*(1-b.lift),tipY+(lureY-tipY)*.57,118,lureY);c.stroke()
-   // The mouth is at (-23.5,2) in fish space. Keep it pinned to the line after contact.
-   const approach=1-smooth((t-.58)/1.16)
-   fish(c,118+.82*23.5+78*approach,lureY-.82*2+6*approach,.82,0,Math.sin(t*10)*3,'silver')
-   c.fillStyle='#F18B7F';c.beginPath();c.arc(118,lureY-3,4,0,Math.PI*2);c.fill();c.stroke()
-   if(b.lift<.3){c.strokeStyle='#EFFEF8';c.beginPath();c.ellipse(118,256,12+bite*8,3+bite*2,0,0,Math.PI*2);c.stroke()}
+   const f=lineFishing(t),{grip,tipX,tipY,lureX,lureY,dip,lift}=f
+   // Grip, springy bamboo tip, slack line and float all share the same pose.
+   c.lineWidth=5;c.strokeStyle='#694b3d'
+   c.beginPath();c.moveTo(grip.x,grip.y);c.lineTo(grip.x+24,grip.y+14);c.stroke()
+   c.beginPath();c.moveTo(grip.x,grip.y)
+   c.quadraticCurveTo(grip.x-28-28*lift,tipY-13-16*dip,tipX,tipY)
+   c.stroke();c.strokeStyle='#ecb566';c.lineWidth=2.9;c.stroke()
+   c.beginPath();c.arc(grip.x+10,grip.y+12,6,0,Math.PI*2)
+   c.fillStyle='#ffe899';c.fill();c.strokeStyle='#7a5044';c.lineWidth=2;c.stroke()
+   c.strokeStyle='#396075';c.lineWidth=1.8;c.beginPath();c.moveTo(tipX,tipY)
+   c.quadraticCurveTo((tipX+lureX)/2+15*(1-smooth((t-1.51)/.3)),(tipY+lureY)/2,lureX,lureY);c.stroke()
+   c.save();c.translate(f.x,f.y);c.rotate(f.angle)
+   fish(c,0,0,.82,0,Math.sin(t*10)*3,'silver')
+   c.restore()
+   c.beginPath();c.ellipse(lureX,lureY-7,5.5,8,0,0,Math.PI*2)
+   c.fillStyle='#fc765e';c.fill();c.strokeStyle='#943e3b';c.stroke()
+   c.strokeStyle='#fffbeb';c.lineWidth=3;c.beginPath();c.moveTo(lureX-4,lureY-6);c.lineTo(lureX+4,lureY-6);c.stroke()
+   if(lift<.3){
+    c.save();c.globalAlpha*=.52*dip
+    box(c,lureX-7,253,14,22,5,'#7ed3d4')
+    c.restore()
+    c.strokeStyle='#effef8';c.lineWidth=1.7
+    c.beginPath();c.ellipse(lureX,254,11+10*dip,3+2*dip,0,0,Math.PI*2);c.stroke()
+   }
   }
  }
  c.restore()
@@ -353,20 +437,28 @@ export function drawDemoEvent(c:CanvasRenderingContext2D,id:DemoEventId,t:number
   break
  }
  case 'thinking':{
-  c.fillStyle='#E8DEF2';c.strokeStyle='#9C82AF';c.beginPath();c.arc(200,88,4,0,Math.PI*2);c.fill();c.stroke();c.beginPath();c.arc(210,77,6,0,Math.PI*2);c.fill();c.stroke()
-  box(c,218,37,82,41,18,t<2.44?'#F1E9FA':'#FFF5D7','#A08BB7')
-  if(t<2.44){
-   const bounce=1-smooth((t-1.95)/.31)
+  const merge=smooth((t-2.43)/.17),glow=smooth((t-2.53)/.24)
+  c.fillStyle='#E8DEF2';c.strokeStyle='#9C82AF'
+  for(let i=0;i<2;i++){
+   c.beginPath();c.arc(231+i*10,91-i*11,(4+i*2)*smooth((t-i*.08)/.18),0,Math.PI*2);c.fill();c.stroke()
+  }
+  box(c,242,35,74,40,18,glow?'#FFF5D7':'#F1E9FA','#A08BB7')
+  if(merge<1){
+   const bounce=1-smooth((t-1.94)/.31)
    for(let i=0;i<3;i++){
-    c.fillStyle='#8865A5';c.beginPath();c.arc(237+i*17,58-4*bounce*Math.sin(t*8-i*.9),3.4,0,Math.PI*2);c.fill()
+    const dot=smooth((t-.19-i*.14)/.16)
+    c.fillStyle='#8865A5';c.beginPath();c.arc(279+(i-1)*17*(1-merge),55-4*bounce*Math.sin(t*8-i*.9),3.4*dot*(1-merge),0,Math.PI*2);c.fill()
    }
-  }else{
-   const glow=smooth((t-2.44)/.3)
-   c.fillStyle='#FFD069';c.strokeStyle='#B58A54';c.beginPath();c.arc(258,54,8.4,0,Math.PI*2);c.fill();c.stroke()
-   line(255,64,261,64,'#B58A54');line(257,67,260,67,'#B58A54')
+  }
+  if(glow){
+   c.save();c.translate(279,54);c.scale(glow,glow)
+   c.fillStyle='#FFD069';c.strokeStyle='#B58A54';c.beginPath();c.arc(0,0,8.4,0,Math.PI*2);c.fill();c.stroke()
+   line(-3,10,3,10,'#B58A54');line(-2,13,2,13,'#B58A54')
+   const flash=smooth((t-2.65)/.17)*(1-smooth((t-2.9)/.34))
    for(const d of [-1,1])for(const dy of [-1,1]){
-    line(258+d*13,54+dy*5,258+d*(13+7*glow),54+dy*(5+4*glow),'#C28035',2.3)
+    line(d*13,dy*5,d*(18+5*flash),dy*(7+3*flash),'#C28035',2.3)
    }
+   c.restore()
   }
   break
  }

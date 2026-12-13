@@ -56,11 +56,13 @@ export function lunarLabel(value:LunarDate|null):string {
   return (day<=10?'初':day<20?'十':'廿')+digits[(day-1)%10]
 }
 const solar:Record<string,[string,string]>={
-  '01-01':['new-year','元旦'], '05-01':['labor','劳动节'], '10-01':['national','国庆节']
+  '01-01':['new-year','元旦'], '05-01':['labor','劳动节'], '06-01':['children','儿童节'], '10-01':['national','国庆节']
 }
 // Hong Kong Observatory Gregorian-Lunar Calendar Conversion Table: https://www.weather.gov.hk/en/gts/time/conversion.htm
 // Only published dates reviewed for this catalog are listed; never guess a fixed day.
 const qingmingDates=new Set(['2025-04-04','2026-04-05','2027-04-05'])
+// December row, Winter Solstice: https://www.hko.gov.hk/en/gts/time/calendar/pdf/files/{2025,2026,2027}e.pdf
+const winterSolsticeDates=new Set(['2025-12-21','2026-12-22','2027-12-22'])
 const chinese:Record<string,[string,string]>={
   '1-1':['spring','春节'], '1-15':['lantern','元宵节'], '2-2':['longtaitou','龙抬头'],
   '5-5':['dragon-boat','端午节'], '7-7':['qixi','七夕'], '7-15':['ghost','中元节'],
@@ -77,6 +79,7 @@ function holidays(key:string,lunar:LunarDate|null,enabled?:ReadonlySet<HolidayCa
   }
   push(solar[key.slice(5)],'solar')
   if(qingmingDates.has(key)) push(['qingming','清明'],'solar')
+  if(winterSolsticeDates.has(key)) push(['winter-solstice','冬至'],'solar')
   if(lunar&&!lunar.leap){
     push(chinese[lunar.month+'-'+lunar.day],'lunar')
     if(lunar.month===12&&lunar.day>=29){

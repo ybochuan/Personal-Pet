@@ -1,6 +1,7 @@
 import {nextTick,onMounted,onUnmounted,ref,watch,type Ref} from 'vue'
 import {invoke} from '@tauri-apps/api/core'
-import {clampEdgeDrag,dockIntent,dockLayout,dockOnDrop,edgeBox,readDock,type EdgeDock,type EdgeMonitor} from './edge-dock'
+import {clampEdgeDrag,dockIntent,dockLayout,dockOnDrop,edgeBox,flickLanding,readDock,type EdgeDock,type EdgeMonitor} from './edge-dock'
+import {FLICK_MS,LAND_MS,releaseFlick,type GrabSample,type PetGrab} from './pet-grab'
 import {canDrag,clampPreview,dragTarget,petScale,savedPosition,type Point} from './companion-layout'
 
 /** Only the compact WebView owns native geometry. A separate settings preview never writes it. */
@@ -11,10 +12,11 @@ export function usePetLayout(native:boolean, panel:boolean, target:Ref<HTMLButto
   const key='personal-pet:edge-dock'
   const dock=ref<EdgeDock|null>(null),dockShift=ref(0)
   let at:Point|null=null,freeAt:Point|null=null,dpi=1,busy=false,disposed=false
+  const grab=ref<PetGrab>();let flightFrame=0,landTimer=0
   let monitors:EdgeMonitor[]=[], monitorVersion=0, monitorTimer=0
   type Placement={point:Point|null;save:boolean;dropFrom?:Point}
   let pending:Placement|undefined
-  let anchor:{id:number;x:number;y:number;start:Point;dpi:number;last?:Point}|undefined
+  let anchor:{id:number;x:number;y:number;start:Point;dpi:number;last?:Point;points:GrabSample[];onCat:boolean}|undefined
   let preventTap=false
   function write(key:string,value:unknown){
     try{localStorage.setItem(key,JSON.stringify(value))}catch{ /* Private preview still works in memory. */ }
@@ -42,6 +44,7 @@ export function usePetLayout(native:boolean, panel:boolean, target:Ref<HTMLButto
     window.clearTimeout(monitorTimer);monitorTimer=0
   }
   function recallDock(){
+    cancelGrab()
     if(!dock.value)return
     clearDock();void place(freeAt)
   }
@@ -100,17 +103,56 @@ export function usePetLayout(native:boolean, panel:boolean, target:Ref<HTMLButto
     }
     finally{busy=false}
   }
+  function cancelGrab(){
+    const inFlight=grab.value?.phase==='flick'||landTimer!==0
+    if(flightFrame)window.cancelAnimationFrame(flightFrame)
+    if(landTimer)window.clearTimeout(landTimer)
+    flightFrame=landTimer=0;grab.value=undefined
+    if(inFlight&&at&&!disposed)void place(at,true)
+  }
+  function landed(direction:number){
+    grab.value={phase:'land',started:performance.now(),direction}
+    landTimer=window.setTimeout(()=>{landTimer=0;grab.value=undefined},LAND_MS)
+  }
+  function fling(from:Point,to:{at:Point;dock:boolean},direction:number,recall:Point){
+    const started=performance.now()
+    const rest=()=>{landed(direction);void place(to.at,true,to.dock?recall:undefined)}
+    if(window.matchMedia('(prefers-reduced-motion: reduce)').matches){rest();return}
+    grab.value={phase:'flick',started,direction}
+    function advance(now:number){
+      flightFrame=0
+      if(disposed||grab.value?.phase!=='flick')return
+      if(now-started<FLICK_MS){
+        const t=Math.max(0,(now-started)/FLICK_MS)
+        const ease=1-(1-t)**2
+        void place([Math.round(from[0]+(to.at[0]-from[0])*ease),from[1]],false)
+        flightFrame=window.requestAnimationFrame(advance)
+      }else{
+        void place(to.at,false)
+        grab.value={phase:'land',started:now,direction}
+        const touchdown=now
+        landTimer=window.setTimeout(()=>{
+          landTimer=0
+          if(grab.value?.started!==touchdown)return
+          void place(to.at,true,to.dock?recall:undefined)
+          grab.value=undefined
+        },LAND_MS)
+      }
+    }
+    flightFrame=window.requestAnimationFrame(advance)
+  }
   function resetPosition(){
+    cancelGrab()
     menu.value=false
     if(compact){clearDock();void place(null);return}
     if(!native){offset.value=[0,0];write(positionKey,offset.value)}
   }
   function begin(e:PointerEvent){
     if(e.button!==0||!e.isPrimary||anchor||dock.value||native&&panel)return
-    menu.value=false;preventTap=false
+    cancelGrab();menu.value=false;preventTap=false
     const start=compact?at:offset.value
     if(!start)return
-    anchor={id:e.pointerId,x:e.screenX,y:e.screenY,start,dpi:compact?dpi:1}
+    anchor={id:e.pointerId,x:e.screenX,y:e.screenY,start,dpi:compact?dpi:1,points:[],onCat:e.currentTarget===target.value}
     if(compact)void refreshMonitors()
     ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
   }
@@ -118,6 +160,15 @@ export function usePetLayout(native:boolean, panel:boolean, target:Ref<HTMLButto
     if(!anchor||e.pointerId!==anchor.id)return
     const dx=e.screenX-anchor.x,dy=e.screenY-anchor.y
     if(!dragging.value&&!canDrag(0,e.isPrimary,dx,dy))return
+    const now=performance.now()
+    if(anchor.onCat){
+      if(!dragging.value)grab.value={phase:'held',started:now,direction:dx<0?-1:1}
+      const record=anchor.points
+      if(!record.length||record.at(-1)!.x!==e.screenX||record.at(-1)!.y!==e.screenY){
+        record.push({x:e.screenX,y:e.screenY,at:now})
+        if(record.length>12)record.shift()
+      }
+    }
     dragging.value=true;preventTap=true
     const point=dragTarget(anchor.start,dx,dy,anchor.dpi)
     if(compact){anchor.last=clampEdgeDrag(point,monitors,scale.value);void place(anchor.last,false);return}
@@ -127,12 +178,25 @@ export function usePetLayout(native:boolean, panel:boolean, target:Ref<HTMLButto
     if(!anchor||e&&anchor.id!==e.pointerId)return
     const released=anchor
     anchor=undefined
-    if(dragging.value){
-      if(compact){
-        if(released.last)void place(released.last,true,e?.type==='pointerup'?released.start:undefined)
-      } else write(positionKey,offset.value)
-    }
+    const wasDragging=dragging.value
     dragging.value=false
+    if(!wasDragging)return
+    const held=grab.value
+    grab.value=undefined
+    const releasedNormally=e?.type==='pointerup'
+    if(compact&&released.last){
+      const start=released.last
+      const last=Number.isFinite(e?.screenX)&&released.points.at(-1)
+      const synchronized=last&&Math.hypot(e!.screenX-last.x,e!.screenY-last.y)<=20
+      const speed=releasedNormally&&e?.isTrusted&&synchronized?releaseFlick(released.points,performance.now()):0
+      const landing=speed?flickLanding(start,speed,monitors,scale.value,dpi):null
+      if(landing&&landing.at[0]!==start[0]){
+        fling(start,landing,speed,released.start)
+        return
+      }
+      void place(start,true,releasedNormally?released.start:undefined)
+    }else if(!compact)write(positionKey,offset.value)
+    if(held&&releasedNormally&&!dock.value)landed(held.direction)
   }
   function ignoreClick(e:MouseEvent) {
     const skip=preventTap&&e.detail!==0
@@ -158,8 +222,8 @@ export function usePetLayout(native:boolean, panel:boolean, target:Ref<HTMLButto
   })
   watch(target,()=>void nextTick(contain))
   onUnmounted(()=>{
-    disposed=true;window.clearTimeout(monitorTimer)
+    disposed=true;cancelGrab();window.clearTimeout(monitorTimer)
     window.removeEventListener('resize',contain);window.removeEventListener('resize',refreshMonitors)
   })
-  return {scale,offset,dragging,menu,begin,travel,end,resetPosition,ignoreClick,dock,dockShift,peekDock,leaveDock,recallDock}
+  return {scale,offset,dragging,grab,cancelGrab,menu,begin,travel,end,resetPosition,ignoreClick,dock,dockShift,peekDock,leaveDock,recallDock}
 }

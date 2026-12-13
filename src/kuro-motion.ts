@@ -89,42 +89,51 @@ export function theatreFrame(id:TheatreCue['id']|undefined,t:number){
    break
   }
   case 'read':{
-   const book=pulse(0,.35,2.6,3)
-   const nextLine=pulse(1.31,1.62,2.62,2.98)
-   r.pitch=.52*book+.13*nextLine
-   r.headY=13*book+6*nextLine
-   r.yaw=-.49*book+.94*(pulse(.46,1.23,1.31,1.62)+pulse(1.73,2.47,2.61,3))
-   r.blink=.42*pulse(1.32,1.41,1.45,1.58)
+   const book=pulse(.06,.38,2.67,3.04),{scan,row}=readingBeat(t)
+   const word=pulse(.54,.66,.78,.96),nod=pulse(2.48,2.61,2.67,2.9)
+   r.pitch=(.49+.13*row)*book
+   r.headY=(12+5*row)*book+4*nod+2.5*word
+   r.yaw=(scan-.5)*book
+   r.tilt=.12*r.yaw-.09*word
+   r.stare=.25*word
+   r.blink=.47*pulse(1.32,1.41,1.45,1.58)+.35*nod
+   r.ears=2.6*pulse(1.49,1.62,1.66,1.87)
    break
   }
   case 'turnPage':{
-   const page=sceneBeat(id,t).page,book=pulse(0,.31,2.31,2.72)
-   r.pitch=.56*book
-   r.headY=14*book-6*pulse(.56,.94,1.08,1.53)
+   const {page,curl,peel}=bookLeaf(t),book=pulse(.08,.34,2.39,2.78)
+   const press=pulse(1.38,1.53,1.62,1.87),check=pulse(1.85,2.27,2.42,2.72)
+   r.pitch=.56*book-.31*curl-.12*peel
+   r.headY=14*book-9*curl+5*press-3*peel
    r.paw=pulse(.18,.51,1.53,1.77)*(1-.91*page)
-   r.yaw=.58*(1-2*page)*book+.59*pulse(1.73,2.26,2.33,2.72)
-   r.tilt=.11*r.yaw
+   r.yaw=(.58*(1-2*page)+1.02*ease((t-1.83)/.52))*book
+   r.tilt=.17*r.yaw
+   r.stare=.4*curl+.17*peel+.21*check
+   r.ears=2.7*pulse(1.51,1.65,1.7,1.91)
+   r.blink=.47*pulse(1.55,1.64,1.68,1.8)
    break
   }
   case 'browse':{
-   const screen=pulse(0,.38,2.86,3.21),scroll=sceneBeat(id,t).scroll
-   const track=pulse(.54,.98,1.11,1.43)+pulse(1.56,1.96,2.09,2.5)
-   r.pitch=.54*screen-.25*track
-   r.yaw=(-.78+.4*scroll)*screen
-   r.headY=13*screen-7*track
-   r.paw=pulse(.36,.59,.78,1.12)+pulse(1.35,1.59,1.82,2.15)
+   const {x,y,stroke}=browseBeat(t),screen=pulse(.06,.35,2.89,3.26)
+   const found=pulse(2.34,2.57,2.69,2.97)
+   r.pitch=(.32+.011*(y-236))*screen
+   r.yaw=(x-184)*.009*screen
+   r.headY=(8+.3*(y-236))*screen+4*found
+   r.tilt=.12*r.yaw+.14*found
+   r.paw=stroke
+   r.stare=.35*found
+   r.blink=.43*pulse(1.14,1.23,1.26,1.36)
+   r.ears=2.3*pulse(2.2,2.37,2.41,2.57)
    break
   }
   case 'eatFish':{
-   const m=fishMeal(t),plate=pulse(0,.27,2.56,2.86)
-   const swallow=pulse(2.69,2.93,3.08,3.37)
-   // Aim at successive hollows before lowering the jaw. Tuck the paws under the chin
-   // rather than stretching the neck through the plate.
-   r.yaw=plate*(-.55+.51*ease((t-.89)/.36)+.6*ease((t-1.75)/.36))
-   r.pitch=.45*plate+.36*m.reach-.41*swallow
-   r.headY=13*plate+46*m.reach+5*m.chew-11*swallow
+   const m=fishMeal(t),plate=pulse(.08,.29,2.58,2.85)
+   // Each hollow has a different height as well as a different x position.
+   r.yaw=plate*(-.62+.49*m.second+.59*m.third)
+   r.pitch=.45*plate+.36*m.reach-.52*m.swallow
+   r.headY=10*plate+(45+2*m.second+3*m.third)*m.reach+6*m.chew-12*m.swallow+7*pulse(3,3.1,3.14,3.3)
    r.lie=.49*m.reach
-   r.blink=.64*m.reach+.76*swallow
+   r.blink=.47*m.reach+.79*m.swallow
    r.ears=1.3*m.chew
    r.tail=.3*pulse(2.93,3.11,3.19,3.43)
    break
@@ -135,7 +144,7 @@ export function theatreFrame(id:TheatreCue['id']|undefined,t:number){
    r.hunt=.83*watch*(1-lift)
    r.shift=6*pulse(.14,.42,.51,.75)-18*launch
    r.headY=9*r.hunt+12*launch-15*lift*watch+6*pulse(2,2.28,2.51,2.93)
-   r.yaw=(-.67+.23*lift)*watch
+   r.yaw=(-.11-.63*ease((t-.09)/.5)+.27*lift)*watch
    r.paw=Math.max(launch,lift*.66)*watch
    r.pitch=(.64-.31*lift)*watch
    r.blink=.7*pulse(.93,1.04,1.12,1.25)
@@ -143,9 +152,9 @@ export function theatreFrame(id:TheatreCue['id']|undefined,t:number){
    break
   }
   case 'fish':{
-   const wait=pulse(0,.39,3.68,4.05),tug=pulse(1.55,1.78,1.85,2.08)
+   const wait=pulse(0,.39,3.68,4.05),tug=lineFishing(t).dip
    const lift=sceneBeat(id,t).lift,heave=pulse(1.93,2.41,2.54,3.03)
-   r.yaw=-.65*wait
+   r.yaw=(-.65-.17*tug+.15*lift)*wait
    r.pitch=(.43-.56*lift)*wait+.26*tug
    r.headY=(8-13*lift)*wait+7*tug-12*heave
    r.shift=-5*tug+8*heave
@@ -171,11 +180,81 @@ export function sceneKind(id:string|undefined){
 }
 export function sceneBeat(id:SceneCue,t:number){
  const page=id==='turnPage'?ease((t-.52)/.98):0
- const scroll=id==='browse'?Math.min(1,.47*ease((t-.6)/.72)+.53*ease((t-1.6)/.67)):0
+ const scroll=id==='browse'?browseBeat(t).scroll:0
  const bites=id==='eatFish'?fishMeal(t).bites:0
  const splash=id==='catchFish'?ease((t-.87)/.25)*(1-ease((t-1.26)/.66)):0
  const lift=id==='fish'?ease((t-1.92)/.61):id==='catchFish'?ease((t-1.12)/.64):0
  return {page,scroll,bites,splash,lift}
+}
+
+export function readingBeat(t:number){
+ // Short word fixations on the first line, then a faster sweep after the blink.
+ const row=ease((t-1.34)/.27)
+ const first=.26*ease((t-.41)/.24)+.47*ease((t-.76)/.22)+.27*ease((t-1.03)/.19)
+ return {scan:first*(1-row)+ease((t-1.73)/.76),row}
+}
+
+// One physical page corner for the paper, the paw pads and the eye target.
+export function bookLeaf(t:number){
+ const {page}=sceneBeat('turnPage',t)
+ const curl=page===1?0:Math.sin(page*Math.PI),peel=pulseAt(t,.52,.68,.73,.91)
+ // The lower edge lags the lifted corner, then flutters once before lying flat.
+ const trail=ease((t-.61)/.98),flutter=pulseAt(t,1.43,1.54,1.56,1.72)
+ return {page,curl,peel,x:185+59*Math.cos(page*Math.PI),y:218+2*page-30*curl-6*peel,
+  footX:185.5+60.5*Math.cos(trail*Math.PI),footY:256+2*trail-18*Math.sin(trail*Math.PI)-3*flutter}
+}
+
+// A scripted cursor in the little screen's own coordinates, not a system pointer.
+export function browseBeat(t:number){
+ const first=ease((t-.64)/.51),second=ease((t-1.66)/.54)
+ const stroke=pulseAt(t,.35,.56,.82,1.12)+pulseAt(t,1.36,1.58,1.84,2.15)
+ const x=150-45*ease((t-.15)/.39)+61*ease((t-1.16)/.39)-48*ease((t-2.27)/.41)
+ const y=234+21*ease((t-.15)/.39)-20*first+21*ease((t-1.22)/.33)-19*second
+ return {x,y,stroke,scroll:.47*first+.53*second}
+}
+
+export function browsePose(t:number){
+ if(t<=0||t>=3.26)return
+ const {x,y,stroke}=browseBeat(t),hold=pulseAt(t,.09,.36,2.81,3.2),look=pulseAt(t,0,.2,2.91,3.26)
+ return {eyeGazeX:(x-184)*.0115*look,eyeGazeY:(.42+.015*(y-235))*look,
+  leftPawActive:stroke>.02,leftPaw:{x:164+(x-164)*stroke,y:235-(35+.12*(260-y))*stroke},
+  rightPawActive:hold>.02,rightPaw:{x:204+2*hold,y:235-15*hold}}
+}
+
+// Render-only overrides: never move the seat or feed a staged reach into typing physics.
+export function bookAndThoughtPose(cue:TheatreCue['id']|undefined,event:DemoEventId|undefined,t:number){
+ if(t<=0)return
+ if(event==='thinking'){
+  const look=pulseAt(t,0,.24,.96,1.28)-pulseAt(t,1.24,1.48,2,2.27)
+  const idea=pulseAt(t,2.43,2.57,3.05,3.5),rest=pulseAt(t,.27,.71,2.51,3.01)
+  const tap=pulseAt(t,1.02,1.21,1.29,1.52),pause=pulseAt(t,2.07,2.25,2.42,2.56)
+  if(t>=3.65)return
+  return {
+   eyeGazeX:.61*look+.82*idea,eyeGazeY:-.46*Math.abs(look)-.7*idea,
+   leftPawActive:false,leftPaw:{x:164,y:235},
+   rightPawActive:rest>.02,rightPaw:{x:204-10*rest+4*look*rest,y:235-68*rest+8*tap+6*pause},
+  }
+ }
+ if(event||cue!=='read'&&cue!=='turnPage')return
+ const turning=cue==='turnPage',end=turning?2.76:3.03
+ if(t>=end)return
+ const left=pulseAt(t,.07,.34,end-.37,end),right=pulseAt(t,.15,.46,end-.46,end-.07)
+ const hold={leftPawActive:left>.02,rightPawActive:right>.02}
+ const watch=pulseAt(t,0,.2,end-.32,end)
+ if(!turning){
+  const {scan,row}=readingBeat(t+.11)
+  return {...hold,eyeGazeX:1.5*(scan-.5)*watch,eyeGazeY:(.55+.24*row)*watch,
+   leftPaw:{x:164-31*left,y:235-19*left},rightPaw:{x:204+33*right,y:235-21*right}}
+ }
+ const leaf=bookLeaf(t),target=bookLeaf(t+.09)
+ // Sweep to the spine, then catch the falling edge with the opposite paw.
+ const sweep=pulseAt(t,.16,.46,1.01,1.27),catchEdge=pulseAt(t,.98,1.13,1.65,1.93)
+ const catchLift=pulseAt(t,.95,1.10,1.65,1.93)
+ return {...hold,
+  eyeGazeX:((target.x-185)/75+1.37*ease((t-1.79)/.46))*watch,eyeGazeY:(.67-.48*target.curl-.12*target.peel)*watch,
+  leftPaw:{x:164-34*left+(leaf.x-126)*catchEdge,y:235-19*left+(leaf.y-220)*catchLift},
+  rightPaw:{x:204+36*right+(leaf.x-244)*sweep,y:235-21*right+(leaf.y-218)*sweep},
+ }
 }
 
 
@@ -193,7 +272,71 @@ export function fishMeal(t:number){
   }
   opening=Math.max(opening,pulseAt(d,-.19,-.09,0,.05))
  }
- return {bites:contacts.filter(hit=>t>=hit).length,reach,chew,opening,crumb}
+ const second=ease((t-1.05)/.26),third=ease((t-1.91)/.26)
+ const swallow=pulseAt(t,2.81,2.97,3.1,3.39)
+ return {bites:contacts.filter(hit=>t>=hit).length,reach,chew,opening,crumb,second,third,swallow}
+}
+
+// The fish stops under the paw before the plunge. Keep the impact on the water
+// even as the paw lifts the catch, then lower it for a short swim away.
+export function pondCatch(t:number){
+ const {lift,splash}=sceneBeat('catchFish',t)
+ const swim=ease((t-.08)/.61),release=ease((t-3.03)/.48),hold=lift*(1-release)
+ const x=127+(1-swim)*(68+7*Math.sin(t*6))+5*hold-24*ease((t-3.52)/.32)
+ const y=246+16*(1-swim)-40*hold+4*pulseAt(t,.88,.99,1.03,1.15)
+ const reach=pulseAt(t,.52,.87,3.52,3.82)
+ const cock=pulseAt(t,.53,.68,.7,.87)
+ const paw={x:164+(x-164)*reach-34*cock,y:235+(y-244)*reach-45*cock}
+ return {x,y,paw,reach,hold,splash}
+}
+
+// Rotate the silver fish about its mouth, not its centre. The line is slack
+// until the bobber dips; the rod bends before the suspended fish breaks water.
+export function lineFishing(t:number){
+ const {lift}=sceneBeat('fish',t),dip=pulseAt(t,1.6,1.78,1.91,2.12)
+ const pull=pulseAt(t,1.86,2.24,2.51,2.91),hold=pulseAt(t,.04,.39,3.85,4.2)
+ const grip={x:164+(-12-8*dip+12*lift)*hold,y:235+(-22+10*dip-23*lift-9*pull)*hold}
+ const sway=Math.sin((t-2.36)*7)*pulseAt(t,2.2,2.56,3.04,3.88)
+ const tipX=90-12*lift-5*pull,tipY=166+9*dip-59*lift-14*pull
+ const lureX=97-13*lift+7*sway,lureY=256+15*dip-107*lift+2*Math.sin(t*5)*(1-lift)
+ const angle=lift*(1.13-.17*sway)
+ const approach=1-ease((t-.49)/1.07)
+ const x=lureX+.82*(23.5*Math.cos(angle)+2*Math.sin(angle))+84*approach
+ const y=lureY-.82*(2*Math.cos(angle)-23.5*Math.sin(angle))+6*approach
+ return {lift,dip,pull,hold,grip,tipX,tipY,lureX,lureY,angle,x,y}
+}
+
+// Render-only contact coordinates. The normal spring can otherwise put the jaw
+// a frame behind the bite and the generic theatre reach misses the water.
+export function fishPose(id:TheatreCue['id']|undefined,t:number):Record<string,number|boolean|{x:number;y:number}>|undefined{
+ if(t<=0||!Number.isFinite(t))return
+ if(id==='eatFish'&&t<3.6){
+  const q=theatreFrame(id,t),m=fishMeal(t),brace=pulseAt(t,.16,.42,2.66,3.1)
+  const look=pulseAt(t,0,.17,2.58,2.84)
+  return {
+   headYaw:q.yaw,headPitch:q.pitch,headOffsetY:q.headY,headTilt:0,
+   eyeGazeX:(-.71+.56*ease((t-.95)/.26)+.69*ease((t-1.81)/.26))*look,eyeGazeY:.84*look,
+   yawnAmount:.42*m.opening+.32*m.chew,petHead:.68*m.swallow,blinkProgress:q.blink,
+   leftPawActive:brace>.02,rightPawActive:brace>.02,
+   leftPaw:{x:164-31*brace,y:235+8*brace},rightPaw:{x:204+24*brace,y:235+8*brace},
+  }
+ }
+ if(id==='catchFish'&&t<3.85){
+  const p=pondCatch(t),watch=pulseAt(t,0,.17,3.53,3.83),brace=pulseAt(t,.4,.75,3.45,3.81)
+  return {
+   eyeGazeX:(p.x-184)/90*watch,eyeGazeY:(.86-.48*p.hold)*watch,
+   leftPawActive:p.reach>.01,leftPaw:p.paw,
+   rightPawActive:brace>.01,rightPaw:{x:204+16*brace,y:235-9*brace},
+  }
+ }
+ if(id==='fish'&&t<4.2){
+  const f=lineFishing(t),look=pulseAt(t,0,.2,3.8,4.17)
+  return {
+   eyeGazeX:-.89*look,eyeGazeY:(.8+.16*f.dip-.83*f.lift)*look,
+   leftPawActive:f.hold>.01,leftPaw:f.grip,
+   rightPawActive:f.hold>.01,rightPaw:{x:204+(f.grip.x+23-204)*f.hold,y:235+(f.grip.y+13-235)*f.hold},
+  }
+ }
 }
 
 
@@ -335,13 +478,15 @@ export function eventPose(id:DemoEventId,t:number){
   break
  }
  case 'thinking':{
-  const idea=p(2.44,2.76,3.2,3.65)
-  r.tilt=.31*p(.09,.48,.95,1.35)-.28*p(1.2,1.52,2.12,2.55)
-  r.yaw=.38*p(.2,.56,1.02,1.43)-.46*p(1.37,1.74,2.2,2.66)+.53*idea
-  r.pitch=-.36*p(.35,.72,2.18,2.74)-.4*idea
-  r.blink=.78*p(2.09,2.26,2.36,2.49)
-  r.headY=-15*idea
-  r.ears=6*Math.sin(t*22)*p(2.51,2.7,3.09,3.47)
+  const idea=p(2.47,2.74,3.03,3.59),pause=p(2.03,2.26,2.41,2.56)
+  r.tilt=.31*p(.09,.48,.95,1.35)-.28*p(1.2,1.52,2.12,2.49)
+  r.yaw=.38*p(.2,.56,1.02,1.43)-.46*p(1.37,1.74,2.04,2.3)+.53*idea
+  r.pitch=-.28*p(.31,.65,1.95,2.29)+.16*pause-.43*idea
+  r.blink=.88*pause
+  r.headY=4*pause-16*idea+6*p(3.02,3.24,3.29,3.61)
+  r.stare=.55*p(2.48,2.68,2.89,3.28)
+  r.mouth=.23*p(2.54,2.68,2.78,3.01)
+  r.ears=5*p(2.49,2.68,2.75,2.93)-2*p(2.82,2.98,3.01,3.16)
   break
  }
  case 'app-switch':r.yaw=-.58*p(0,.2,.59,.95)+.89*p(.63,.94,1.54,2.16);r.shift=-6*p(.06,.26,.62,1.03)+13*p(.68,.98,1.58,2.16);break

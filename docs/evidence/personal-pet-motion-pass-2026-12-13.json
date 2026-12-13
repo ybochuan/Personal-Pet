@@ -1,0 +1,58 @@
+{
+  "date": "2026-12-13",
+  "checks": {
+    "nodePassed": 435,
+    "nodeFailures": 0,
+    "typescript": "pass",
+    "vite": "pass",
+    "arbitrationScenarios": 11
+  },
+  "edge": {
+    "engine": "Edge",
+    "uniqueTrustFrames": 10,
+    "sameCanvasSize": true,
+    "browserGrab": [
+      "held",
+      "land",
+      "clear"
+    ],
+    "errors": []
+  },
+  "native": {
+    "nativeWebView2": true,
+    "isolated": true,
+    "slow": [
+      "held",
+      "land",
+      "clear"
+    ],
+    "fast": [
+      "held",
+      "flick",
+      "land",
+      "clear"
+    ],
+    "sameCanvasSize": true
+  },
+  "executableSha256": "19ce0fc70c1c304c08b8398e33f6d11e66f4eadf1315bb4e6a15f3ab6d73ae84",
+  "weather": {
+    "weatherCodes": 29,
+    "lighting": [
+      "day",
+      "night"
+    ],
+    "samplesPerScene": 101,
+    "mode": "automated"
+  },
+  "stageRehearsal": {
+    "dailyActions": 21,
+    "normalFrames": 105,
+    "reducedMotion": 21,
+    "mode": "isolated Edge lane"
+  },
+  "notPhysicallyRechecked": [
+    "mixed-DPI physical monitors",
+    "vertically and horizontally placed taskbars",
+    "long-term real profile and frequency"
+  ]
+}

@@ -25,6 +25,8 @@ const rimRelease = .12
 const rimDrops = [.50,.69,.83]
 const tapHit = .57
 const wipe = (t: number) => ease(t,.38,.55)
+const frostRecoil=(t:number)=>pulse(t,.50,.552,.568,.658)
+const rainReturn=(strong:boolean,k:number)=>strong?.49:k<1?.54:.51
 const forecastGrip = (t: number) => point(151-33*ease(t,.30,.62),229-10*pulse(t,.30,.42,.50,.62))
 const towelUp = (t: number) => pulse(t,.57,.68,.83,.94)
 const towelAt = (t: number) => between(point(129,212),point(186+15*Math.sin((t-.68)*36),154),towelUp(t))
@@ -72,12 +74,17 @@ export function weatherRainPose(id: string, t: number, intensity='moderate') {
       const cold=id==='rime-fog', lean=beat(.09,.23,.52,.74)
       look(-.78,.36)
       p.bodyShiftX=-12*lean; p.bodyTilt=-.09*lean; p.headOffsetY=7*lean
-      const warm=cold ? beat(.55,.66,.80,.93) : 0
-      left(between(point(147-45*wipe(t),169-6*wipe(t)),point(177,190),warm),
+      const flinch=cold?frostRecoil(t):0,warm=cold?beat(.56,.66,.80,.93):0
+      const rub=3.6*Math.sin((t-.66)*Math.PI/.06)*beat(.66,.685,.788,.82)*warm
+      // Watch the clearing as it follows the pad. Only the frozen pane bites back.
+      p.eyeGazeX+=.32*beat(.27,.36,.38,.55)-.13*beat(.38,.55,.58,.71)
+      left(between(point(147-45*wipe(t)+37*flinch,169-6*wipe(t)-14*flinch),point(177,190+rub),warm),
         beat(.27,.38,cold?.80:.57,cold?.93:.76))
-      right(point(191,190),warm)
-      p.headTilt=-.11*lean+.13*warm
-      p.blinkProgress=.48*beat(.17,.25,.28,.37)+.77*warm; p.earFold=.48*warm
+      right(point(191,190-rub),warm)
+      p.headTilt=-.11*lean+.13*warm+.16*flinch
+      p.headOffsetY-=6*flinch
+      p.blinkProgress=.48*beat(.17,.25,.28,.37)+Math.max(.86*flinch,.77*warm)
+      p.earFold=.48*warm+.32*flinch
       p.pupilScale+=.22*beat(.4,.51,.57,.66)
       p.tailFlickY=-14*beat(.58,.73,.8,.98)
       break
@@ -147,6 +154,7 @@ export function weatherRainPose(id: string, t: number, intensity='moderate') {
     case 'rain-showers':
     case 'violent-showers': {
       const strong=id==='violent-showers'
+      const restart=rainReturn(strong,weight(intensity))
       const peek=beat(.32,.46,.53,strong?.59:.65)
       const recoil=beat(.53,strong?.60:.67,.75,.94)
       look(-.92,-.37,.24,.36,.58,.85)
@@ -154,17 +162,24 @@ export function weatherRainPose(id: string, t: number, intensity='moderate') {
       p.headOffsetY=-4*peek+11*recoil
       p.headTilt=-.2*peek; p.blinkProgress=beat(.53,.57,.62,.69)
       p.earFold=.72*recoil; p.pupilScale+=.3*peek; p.tailFlickY=-17*beat(.57,.65,.71,.89)
+      const test=beat(.335,.455,restart,restart+(strong?.065:.105))
+      left(point(86,188),test)
+      p.leftPaw.y-=12*beat(restart,restart+.032,restart+.05,restart+.115)
+      p.eyeGazeY+=.93*beat(.32,.435,restart,restart+.09)
+      p.earTwitch=-2.5*beat(restart,restart+.046,restart+.055,restart+.115)
       break
     }
     case 'freezing-drizzle':
     case 'freezing-rain': {
       look(-.77,.73)
-      const slip=beat(.45,.53,.59,.73), brace=beat(.46,.55,.61,.76)
+      const thin=id==='freezing-drizzle'
+      const slip=beat(.45,.53,thin?.55:.59,thin?.66:.73), brace=beat(.46,.55,.61,.76)
       const dry=beat(.64,.79,.84,.98)
       p.bodyShiftX=-6*beat(.34,.44,.60,.71)+14*dry
-      left(point(134-24*weight(intensity)*slip,235-13*beat(.62,.68,.73,.80)),beat(.30,.44,.62,.80))
+      left(point(134-(thin?15:24)*weight(intensity)*slip,235-13*beat(.62,.68,.73,.80)),beat(.30,.44,.62,.80))
       p.leftPaw.y-=16*beat(.30,.36,.37,.44)
-      p.bodyTilt=-.11*brace; p.headOffsetY=12*brace
+      p.bodyTilt=(thin?-.06:-.11)*brace; p.headOffsetY=(thin?6:12)*brace
+      p.headTilt=thin?.16*beat(.54,.62,.68,.81):-.13*brace
       p.pupilScale+=.41*slip
       p.blinkProgress=.66*beat(.61,.66,.69,.76)
       p.earFold=.6*brace; p.tailFlickX=28*beat(.46,.54,.64,.83)
@@ -183,6 +198,9 @@ export function weatherRainPose(id: string, t: number, intensity='moderate') {
       look(-.75,.63,.16,.32,.77,.93)
       left(umbrellaGrip(id,t),beat(0,.05,.43,.52))
       if(t>=.52)left(point(120,197),beat(.52,tapHit,.61,.74))
+      p.eyeGazeY+=.28*beat(.58,.68,.72,.80)
+      p.earTwitch=2*beat(tapHit,.61,.64,.71)
+      p.blinkProgress=.81*beat(.695,.733,.75,.815)
       p.headTilt=-.15*beat(.4,.56,.63,.78)
       p.tailFlickY=-12*beat(.58,.73,.81,.96)
       break
@@ -287,7 +305,7 @@ function fog(c:C,t:number,cold:boolean,front:boolean) {
     line(c,'#7799a4',6,57,216,177,216)
     return
   }
-  const breath=ease(t,.16,.34), trail=wipe(t)
+  const breath=ease(t,.16,.34), trail=wipe(cold?Math.min(t,.50):t)
   if(breath>0) {
     c.save(); c.globalAlpha*=breath
     // Remove only the mist layer, not pixels on the shared cat canvas.
@@ -307,6 +325,13 @@ function fog(c:C,t:number,cold:boolean,front:boolean) {
     c.restore()
   }
   if(!cold)return
+  const shine=frostRecoil(t)
+  if(shine>0){
+    c.save();c.globalAlpha*=shine
+    line(c,milk,2.2,114-8*shine,157,114+8*shine,157)
+    line(c,milk,2.2,114,157-9*shine,114,157+9*shine)
+    c.restore()
+  }
   // A fern growing from the window corner, never a precipitation sprite.
   for(let i=0;i<3;i++){
     const a=-.45-i*.39, u=ease(t,.04+i*.04,.30+i*.04), length=[44,67,45][i]*u
@@ -473,7 +498,7 @@ function lightRain(c:C,t:number,front:boolean) {
 function shelter(c:C,t:number,id:string,front:boolean,k:number) {
   const heavy=id==='heavy-rain', strong=id==='violent-showers'
   const edge=heavy?106:95
-  const restart=k<1?.54:strong?.49:.51
+  const restart=rainReturn(strong,k)
   const strength=heavy?1:1-ease(t,.17,.26)+ease(t,restart,restart+.05)
   if(!front){
     if(strength>0){

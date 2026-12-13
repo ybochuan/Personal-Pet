@@ -52,7 +52,10 @@ export function weatherSnowPose(id:string,t:number,intensity?:string) {
     case 'snow-showers': {
       const walk=beat(.11,.26,.49,.64),turn=beat(.56,.69,.84,.97)
       const shift=-16*walk+21*beat(.49,.65,.85,.99)
-      const left=beat(.08,steps[0].at,.31,.53),right=beat(.28,steps[1].at,.5,.66)
+      // Finish the opposite landing before lifting the next paw. Pin the
+      // resting pad in stage coordinates instead of sliding with the chest.
+      const shower=id==='snow-showers'
+      const left=beat(.08,steps[0].at,.438,.60),right=beat(.28,steps[1].at,.61,shower?.82:.75)
       p.bodyShiftX=shift
       p.bodyTilt=-.052*left+.057*right
       p.headOffsetY=4*walk+6*turn
@@ -60,18 +63,27 @@ export function weatherSnowPose(id:string,t:number,intensity?:string) {
       p.eyeGazeY=.76*beat(.03,.12,.84,.94)
       p.headYaw=-.86*turn-.21*walk
       p.headTilt=-.21*turn
-      if(id==='snow-showers'){
+      if(shower){
         const gust=beat(.48,.57,.72,.88)
         p.earFold=(heavy?.63:.28)*gust
         p.blinkProgress=(heavy?.86:.46)*beat(.55,.59,.63,.7)
+        const search=beat(.64,.73,.78,.90)
+        p.headTilt-=.13*search
+        p.eyeGazeX+=.61*search
+        p.earTwitch=-2*beat(.72,.78,.80,.89)
       }else p.earTwitch=1.8*beat(.57,.66,.72,.84)
       p.headPitch=.38*walk+.52*turn
       p.tailFlickX=17*turn
       p.tailFlickY=-22*beat(.62,.74,.81,.96)
-      p.leftPawActive=left>.02
-      p.rightPawActive=right>.02
-      p.leftPaw={x:(164+shift)*(1-left)+steps[0].x*left,y:235-19*Math.sin(Math.PI*left)}
-      p.rightPaw={x:(204+shift)*(1-right)+steps[1].x*right,y:235-18*Math.sin(Math.PI*right)}
+      p.leftPawActive=left>.02||shift!==0
+      p.rightPawActive=right>.02||shift!==0
+      // The centre of the pad is seven rig units above the impression.
+      const step=(i:number,rest:number,amount:number)=>({
+        x:rest+(steps[i].x-rest)*amount,
+        y:235+(steps[i].y-7-235)*amount-19*4*amount*(1-amount),
+      })
+      p.leftPaw=step(0,164,left)
+      p.rightPaw=step(1,204,right)
       break
     }
     case 'heavy-snow': {

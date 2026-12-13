@@ -19,12 +19,18 @@ const pulse=(t:number,a:number,b:number,c:number,d:number)=>ramp(t,a,b)*(1-ramp(
 // Contacts are shared by the native rig and the prop passes, including in a still preview.
 function gust(t:number) {
   const u=Math.min(1,Math.max(0,(t-.16)/.44))
-  return {x:184+86*(1-(1-u)**1.55),y:84-175*u+326*u*u,angle:-.07+.35*Math.sin(2*pi*u)+.1*u}
+  const press=pulse(t,.56,.60,.63,.72)
+  return {x:184+86*(1-(1-u)**1.55),y:84-175*u+326*u*u,angle:-.07+.35*Math.sin(2*pi*u)+.1*u,press}
 }
 function glass(t:number) {
   const push=ramp(t,.23,.36), lift=pulse(t,.41,.55,.68,.79)
-  return {x:130-29*push+54*lift,y:214-47*lift,push,lift,drank:ramp(t,.55,.68)}
+  const swallow=pulse(t,.57,.60,.62,.67)
+  const x=130-29*push+54*lift,y=214-47*lift-3*swallow,angle=-.23*lift
+  // The handle is painted in cup space. Rotate its contact along with the lip.
+  return {x,y,angle,push,lift,swallow,drank:ramp(t,.57,.67),
+    gripX:x+23*Math.cos(angle)-15*Math.sin(angle),gripY:y+23*Math.sin(angle)+15*Math.cos(angle)}
 }
+const sunPatch=(t:number)=>76+13*ramp(t,.04,.38)
 function fan(t:number) {
   const up=pulse(t,.16,.27,.72,.86)
   const wave=(1-Math.cos(4*pi*Math.max(0,Math.min(1,(t-.28)/.44))))/2
@@ -64,10 +70,12 @@ export function weatherFairPose(id:string,t:number,intensity?:string) {
       pose.pupilScale-=.29*hold(.05,.17,.77,.96)*(1-shade)
       pose.earTwitch=1.6*hold(.32,.35,.37,.45)
       look(-.87,.77,hold(.09,.15,.38,.55),hold(.12,.22,.41,.59))
-      paw('left',125,235-24*hold(.16,.23,.25,.32),reach)
+      const tap=hold(.27,.316,.346,.4)
+      paw('left',sunPatch(t)+36,235-24*hold(.16,.23,.25,.32)+5*tap,reach)
+      pose.headTilt=-.12*tap
       // Native lie > .5 paints a sleep badge and lowers the seat. Settle the shoulders instead.
       pose.headOffsetY=9*hold(.36,.47,.5,.62)+30*settle
-      pose.bodyTilt=-.1*settle;pose.headTilt=-.31*settle
+      pose.bodyTilt=-.1*settle;pose.headTilt-=.31*settle
       pose.tailFlickX=-13*settle
       pose.blinkProgress=.84*settle+.29*hold(.29,.32,.35,.4)
       pose.tailFlickY=24*hold(.52,.56,.79,.83)*Math.sin(4*pi*(t-.52)/.31)
@@ -77,11 +85,13 @@ export function weatherFairPose(id:string,t:number,intensity?:string) {
       const gaze=(v:number)=>-.84+.84*ramp(v,.29,.44)+.87*ramp(v,.43,.52)
       const eyes=hold(.05,.14),head=hold(.08,.19)
       look(gaze(t),-.88,eyes,head);pose.headYaw=.76*gaze(t-.035)*head
-      pose.headOffsetY=-6*head
-      pose.pupilScale+=.32*eyes
+      const first=hold(.106,.20,.23,.38),second=hold(.43,.54,.60,.75)
+      pose.headTilt=-.14*first+.18*second
+      pose.headOffsetY=-5*head-4*second
+      pose.pupilScale+=.24*eyes+.11*first+.15*second
       pose.blinkProgress=.72*hold(.65,.71,.73,.81)
       pose.tailTyping=hold(.38,.65,.8,.99);pose.tailTip={x:160,y:243}
-      pose.earTwitch=3*hold(.48,.53,.55,.62)
+      pose.earTwitch=-1.8*hold(.18,.24,.25,.33)+3*hold(.48,.53,.55,.62)
       break
     }
     case 'passing-cloud': {
@@ -112,18 +122,22 @@ export function weatherFairPose(id:string,t:number,intensity?:string) {
     }
     case 'breeze': {
       const air=hold(.08,.29)
-      look(-.57,-.34,hold(.09,.24),hold(.12,.3))
-      pose.earTwitch=2.3*air*Math.sin(13*t);pose.headTilt=.12*air
+      // The curl leads; the gaze, ears and tail follow the single leaf in order.
+      const follow=(v:number)=>-.82+1.64*ramp(v,.19,.70)
+      look(follow(t),-.38,hold(.09,.22),hold(.12,.3))
+      pose.headYaw=.74*follow(t-.035)*air
+      pose.earTwitch=2.3*air*Math.sin(13*t);pose.headTilt=.16*follow(t-.05)*air
       pose.tailFlickY=9*air*Math.sin(8*t)
       break
     }
     case 'wind': {
-      const eyes=hold(.17,.29),head=hold(.2,.33),catchHat=hold(.42,.59,.75,.9)
-      look(.94,-.92+1.77*ramp(t,.32,.59),eyes,head)
-      pose.headOffsetY=9*catchHat-7*hold(.22,.35,.39,.53)
-      pose.bodyShiftX=13*catchHat;pose.bodyTilt=.08*catchHat
-      paw('right',247,228-22*hold(.4,.51,.54,.6),catchHat)
-      pose.earFold=.48*hold(.14,.25,.36,.54)
+      const eyes=hold(.17,.29),head=hold(.2,.33),catchHat=hold(.405,.56,.75,.9)
+      const h=gust(Math.max(.56,t))
+      look(.94,-.92+1.77*ramp(t,.36,.59),eyes,head)
+      pose.headOffsetY=4*catchHat+7*h.press-7*hold(.22,.35,.39,.53)
+      pose.bodyShiftX=13*catchHat;pose.bodyTilt=.08*catchHat+.03*h.press
+      paw('right',h.x-23*Math.cos(h.angle),h.y-23*Math.sin(h.angle)-3,catchHat)
+      pose.earFold=.48*hold(.14,.25,.36,.54)+.24*h.press
       pose.blinkProgress=.8*hold(.17,.22,.25,.32)
       pose.earTwitch=-2.1*hold(.56,.6,.63,.72)
       pose.tailFlickY=-13*hold(.34,.5,.58,.75)
@@ -140,13 +154,13 @@ export function weatherFairPose(id:string,t:number,intensity?:string) {
       break
     }
     case 'hot': {
-      const cup=glass(t),reach=hold(.12,.23,.78,.88)
+      const cup=glass(t),reach=hold(.12,.23,.80,.89)
       look(-.85,.73,hold(.04,.14),hold(.07,.19))
       pose.bodyShiftX=-9*hold(.23,.36,.73,.9)
-      const swallow=hold(.57,.6,.62,.67)
+      const {swallow}=cup
       pose.headOffsetY=16*cup.lift-3*swallow;pose.blinkProgress=.85*hold(.51,.56,.66,.74)
       pose.earTwitch=2*swallow-1.1*hold(.67,.71,.73,.78)
-      paw('left',cup.x+23-9*cup.lift,cup.y+16,reach)
+      paw('left',cup.gripX,cup.gripY,reach)
       pose.yawnAmount=.27*hold(.54,.57,.66,.69)+.41*hold(.8,.83,.85,.9)
       break
     }
@@ -227,7 +241,7 @@ function cloud(c:Ctx,x:number,y:number) {
 function sunlight(c:Ctx,t:number,front:boolean,passing:boolean,thinCloud:boolean,moonlit:boolean) {
   const slide=ramp(t,.04,.38)
   const cover=passing?ramp(t,.19,.64):thinCloud?.42*pulse(t,.14,.25,.32,.46):0
-  const cx=76+13*slide,edge=passing?185-142*cover:cx+45
+  const cx=sunPatch(t),edge=passing?185-142*cover:cx+45
   if(!front){
     if(moonlit){
       halo(c,87,89,65,'#5361a49e')
@@ -256,7 +270,7 @@ function sunlight(c:Ctx,t:number,front:boolean,passing:boolean,thinCloud:boolean
     c.save();c.globalAlpha*=1-cover
     for(let j=0;j<3;j++)oval(c,66+j*14+3*Math.sin(7*t+j),218-j*9-15*t,2.1,2.1,moonlit?'#cedbfc':'#ebac54')
     const tap=passing?0:pulse(t,.31,.35,.38,.48)
-    if(tap)star(c,111,232-6*tap,.91*tap)
+    if(tap)star(c,cx+25,236-11*tap,.91*tap)
     c.restore()
   }
 }
@@ -361,7 +375,7 @@ function windy(c:Ctx,t:number,front:boolean,id:'wind'|'breeze') {
   // Switch behind the rig in flight, above the ear. The paw lands over the brim.
   if(id==='wind'&&front===(t<.31)){
     const h=gust(t)
-    hat(c,h.x,h.y,h.angle,0)
+    hat(c,h.x,h.y,h.angle,.38*h.press)
   }
 }
 function chill(c:Ctx,t:number) {
@@ -406,7 +420,7 @@ function water(c:Ctx,t:number,front:boolean) {
     }
     return
   }
-  c.save();c.translate(cup.x,cup.y);c.rotate(-.13*cup.lift)
+  c.save();c.translate(cup.x,cup.y);c.rotate(cup.angle)
   shape(c,'M16 7 Q33 2 30 15 Q29 23 17 23 V18 Q25 18 25 13 Q25 9 17 12Z','#ebfaf4','#517579')
   shape(c,'M-19 0 L-15 27 Q0 34 15 27 L19 0Z',grad(c,0,30,'#f6fff9','#b4dcd7'),'#517579')
   const level=8+9*cup.drank

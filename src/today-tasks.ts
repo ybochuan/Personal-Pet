@@ -10,7 +10,7 @@ export type TaskList = Readonly<{
 export type TaskAction =
   | {type:'add';title:string;date?:string;time?:string}
   | {type:'complete'|'snooze';id:number}
-  | {type:'check';enabled:boolean;muted:boolean}
+  | {type:'check';enabled:boolean;muted:boolean;occurrences?:readonly {id:number;at:number}[]}
 export type TodayStorage = Pick<Storage,'getItem'|'setItem'>
 export const todayKey='lancompanion-today-v1'
 export class TaskInputError extends Error {}
@@ -98,7 +98,7 @@ export function changeTasks(s:TaskList,action:TaskAction,now:number):TaskList{
     let changed=false
     const tasks=s.tasks.map(t=>{
       const at=reminderAt(t)
-      if(at===undefined||at>now)return t
+      if(at===undefined||at>now||action.occurrences&&!action.occurrences.some(o=>o.id===t.id&&o.at===at))return t
       changed=true
       return {...t,remindedFor:at}
     })
@@ -146,7 +146,7 @@ export function openTasks(storage?:TodayStorage){
       if(storage)storage.setItem(todayKey,JSON.stringify(state))
       else memory=state
     }
-    return {state,remind:action.type==='check'&&state!==before}
+    return {state,changed:state!==before,remind:action.type==='check'&&state!==before}
   }
   return {read,apply}
 }

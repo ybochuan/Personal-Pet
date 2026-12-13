@@ -8,11 +8,12 @@ import {
 const props=withDefaults(defineProps<{
   storage?:TodayStorage
   remindersEnabled?:boolean
+  externalScheduler?:boolean
   muted?:boolean
   weather?:string
   calendar?:readonly string[]
 }>(),{remindersEnabled:false,muted:false})
-const emit=defineEmits<{remind:[]}>()
+const emit=defineEmits<{remind:[]; taskAction:[kind:'add'|'complete'|'snooze']}>()
 
 let store=openTasks(props.storage),timer=0,mounted=false,suspended=false
 const state=shallowRef<TaskList>(),now=ref(Date.now())
@@ -31,7 +32,7 @@ function refresh(){
   now.value=Date.now()
   let remind=false
   try{
-    const result=store.apply({type:'check',enabled:props.remindersEnabled,muted:props.muted},now.value)
+    const result=store.apply({type:'check',enabled:props.remindersEnabled&&!props.externalScheduler,muted:props.muted},now.value)
     state.value=result.state
     if(count.value<=3)expanded.value=false
     unavailable.value=false
@@ -42,7 +43,7 @@ function refresh(){
   }
   // One visible timer. Re-read wall time after sleep, resume or a clock change.
   let delay=60000
-  if(enabled.value)for(const task of state.value.tasks){
+  if(enabled.value&&!props.externalScheduler)for(const task of state.value.tasks){
     const at=reminderAt(task)
     if(at!==undefined)delay=Math.min(delay,Math.max(1,at-now.value))
   }
@@ -53,7 +54,9 @@ function edit(action:Exclude<TaskAction,{type:'check'}>){
   if(unavailable.value||suspended||document.hidden)return false
   if(action.type==='snooze'&&!enabled.value)return false
   try{
-    store.apply(action,Date.now())
+    const {changed}=store.apply(action,Date.now())
+    if(!changed)return false
+    emit('taskAction',action.type)
     message.value=''
   }catch(e){
     if(e instanceof TaskInputError)message.value=e.message
@@ -80,6 +83,7 @@ function resume(){suspended=false;refresh()}
 onMounted(()=>{
   mounted=true
   window.addEventListener('focus',refresh)
+  window.addEventListener('storage',refresh)
   window.addEventListener('pagehide',pause)
   window.addEventListener('pageshow',resume)
   document.addEventListener('visibilitychange',refresh)
@@ -89,6 +93,7 @@ onUnmounted(()=>{
   mounted=false
   window.clearTimeout(timer)
   window.removeEventListener('focus',refresh)
+  window.removeEventListener('storage',refresh)
   window.removeEventListener('pagehide',pause)
   window.removeEventListener('pageshow',resume)
   document.removeEventListener('visibilitychange',refresh)

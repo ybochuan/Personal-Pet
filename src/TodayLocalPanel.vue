@@ -4,9 +4,16 @@ import TodayCard from './TodayCard.vue'
 import LiveWeatherPanel from './LiveWeatherPanel.vue'
 import {useLiveWeather,type LiveWeather} from './use-live-weather'
 import {MAX_ICS_BYTES,previewCalendarFile} from './local-calendar'
-const props=defineProps<{muted:boolean;taskStorage?:Pick<Storage,'getItem'|'setItem'>;liveWeather?:LiveWeather}>()
+import {taskScenePreference,taskScenesEnabled} from './occasion-task-live'
+const props=defineProps<{muted:boolean;desktop?:boolean;taskStorage?:Pick<Storage,'getItem'|'setItem'>;liveWeather?:LiveWeather}>()
 const liveWeather=props.liveWeather??useLiveWeather()
-const reminders=ref(false), notice=ref(false)
+const emit=defineEmits<{taskAction:[kind:'add'|'complete'|'snooze']}>()
+const reminders=ref(!!props.desktop&&taskScenesEnabled(props.taskStorage)), notice=ref(false), writeFailed=ref(false)
+function toggle(e:Event){
+ const input=e.currentTarget as HTMLInputElement
+ try{if(props.desktop){if(!props.taskStorage)throw Error();props.taskStorage.setItem(taskScenePreference,input.checked?'1':'0')};reminders.value=input.checked;writeFailed.value=false}
+ catch{writeFailed.value=true;input.checked=reminders.value}
+}
 const preview=ref<Awaited<ReturnType<typeof previewCalendarFile>>>()
 const busy=ref(false),error=ref(false)
 let epoch=0
@@ -29,7 +36,7 @@ onBeforeUnmount(clearCalendar)
 
 <template>
 <section data-today-panel class="today-local">
- <TodayCard :storage="taskStorage" :reminders-enabled="reminders" :muted="muted" @remind="notice=true">
+ <TodayCard :storage="taskStorage" :reminders-enabled="reminders" :muted="muted" :external-scheduler="desktop" @task-action="emit('taskAction',$event)" @remind="notice=true">
   <template #weather>
    <LiveWeatherPanel :state="liveWeather" :muted="muted" />
 
@@ -47,7 +54,8 @@ onBeforeUnmount(clearCalendar)
    </details>
   </template>
  </TodayCard>
- <label><input v-model="reminders" type="checkbox" /> 设置窗口内提醒</label>
+ <label><input :checked="reminders" type="checkbox" @change="toggle" /> {{desktop?'启用桌面待办提醒演出':'启用窗口内提醒'}}</label>
+ <p v-if="writeFailed" role="alert">未能保存桌面提醒设置。</p>
  <p v-if="notice" role="status">Personal Pet：有一项待办到时间了。<button type="button" @click="notice=false">知道了</button></p>
 </section>
 </template>

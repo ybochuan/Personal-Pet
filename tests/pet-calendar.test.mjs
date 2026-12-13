@@ -43,3 +43,12 @@ test('Qingming follows the published date, not a fixed April day',()=>{
  a.ok(calendarHolidays('2027-04-05').some(x=>x.id==='qingming'))
  a.ok(!calendarHolidays('2026-04-04').some(x=>x.id==='qingming'))
 })
+
+test('solar festival dates include Children’s Day and only verified winter solstices',()=>{
+ const ids=date=>calendarHolidays(date,new Set(['solar'])).map(h=>h.id)
+ a.deepEqual(ids('2026-06-01'),['children'])
+ a.deepEqual(ids('2025-12-21'),['winter-solstice'])
+ a.deepEqual(ids('2026-12-22'),['winter-solstice'])
+ a.deepEqual(ids('2027-12-22'),['winter-solstice'])
+ for(const day of ['2025-12-22','2026-12-21','2027-12-21','2028-12-21','2028-12-22','2028-04-05'])a.deepEqual(ids(day),[])
+})
