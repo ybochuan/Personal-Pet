@@ -1,3 +1,4 @@
+import { polygonRelief, relieve, type Relief } from './occasion-materials.ts'
 // Pure choreography on Kuro's 360×320 rig. A paw and its held prop share a point;
 // the foreground can cut a small hole to show the real skin gripping an edge.
 type C = CanvasRenderingContext2D
@@ -21,21 +22,21 @@ function hold(leftPaw:Point,rightPaw:Point,x:number,y:number,extra:Rig={}):Rig{
 function at(c:C,x:number,y:number,angle:number,draw:()=>void){
   c.save(); c.translate(x,y); c.rotate(angle); draw(); c.restore()
 }
-function finish(c:C,color:string,edge:string,w:number){
-  if(color){ c.fillStyle=color; c.fill() }
+function finish(c:C,color:string,edge:string,w:number,surface?:Relief){
+  if(color){ c.fillStyle=color; c.fill();if(surface)relieve(c,color,surface) }
   if(edge){ c.strokeStyle=edge; c.lineWidth=w; c.stroke() }
 }
-function oval(c:C,x:number,y:number,rx:number,ry:number,color:string,edge='',w=2,r=0){
-  c.beginPath();c.ellipse(x,y,rx,ry,r,0,tau);finish(c,color,edge,w)
+function oval(c:C,x:number,y:number,rx:number,ry:number,color:string,edge='',w=2,r=0,material:Relief[4]='round'){
+  c.beginPath();c.ellipse(x,y,rx,ry,r,0,tau);finish(c,color,edge,w,[x-rx,y-ry,2*rx,2*ry,material])
 }
-function box(c:C,x:number,y:number,w:number,h:number,r:number,col:string,edge=ink,lw=2){
-  c.beginPath(); c.roundRect(x,y,w,h,r);finish(c,col,edge,lw)
+function box(c:C,x:number,y:number,w:number,h:number,r:number,col:string,edge=ink,lw=2,material:Relief[4]='paper'){
+  c.beginPath(); c.roundRect(x,y,w,h,r);finish(c,col,edge,lw,[x,y,w,h,material])
 }
 function path(c:C,points:number[],color:string,edge=ink,w=2){
   c.beginPath();c.moveTo(points[0],points[1])
   for(let i=2;i<points.length;i+=2)c.lineTo(points[i],points[i+1])
   if(color)c.closePath()
-  finish(c,color,edge,w)
+  finish(c,color,edge,w,color?polygonRelief(points):undefined)
 }
 function line(c:C,color:string,width:number,...points:number[]){path(c,points,'',color,width)}
 function curve(c:C,color:string,width:number,x:number,y:number,cx:number,cy:number,ex:number,ey:number){
@@ -117,7 +118,7 @@ function crust(c:C,x:number,y:number,side:number,cut:number,tilt:number){
       }
       // Fill already closes the half. Stroke only the rim until a real cut exists.
       if(cut>0)c.closePath()
-      finish(c,depth?'#b95622':'#f5aa37','#72311e',1.8)
+      finish(c,depth?'#b95622':'#f5aa37','#72311e',1.8,[0,depth-20,28,40,'crust'])
       if(depth)for(let i=0;i<4;i++){
         const a=i*Math.PI/8
         line(c,'#f5962e',2,26*Math.cos(a),20*Math.sin(a),26*Math.cos(a),9+20*Math.sin(a))
@@ -239,7 +240,7 @@ function camera(c:C,x:number,y:number){
     box(c,-32,-18,64,43,8,ivory)
     box(c,-32,-2,64,22,5,'#57bcb1')
     box(c,9,-14,15,8,2,'#305668',ink,1.5)
-    oval(c,0,3,16,16,'#393a51',ink);oval(c,0,3,11,11,'#44809a',ivory)
+    oval(c,0,3,16,16,'#393a51',ink);oval(c,0,3,11,11,'#44809a',ivory,2,0,'ceramic')
     oval(c,1,4,7,7,'#1e2d40');oval(c,-3,-1,3.5,3.5,'#c8f4ff')
     oval(c,-23,-10,3,3,'#f36a3e')
     line(c,ink,3,-17,21,17,21)
@@ -381,7 +382,8 @@ function bowl(c:C,x:number,y:number,pot:boolean){
   at(c,x,y,0,()=>{
     box(c,-23,24,46,9,4,pot?'#6b3535':teal)
     c.beginPath();c.moveTo(-46,0);c.quadraticCurveTo(-39,34,0,30);c.quadraticCurveTo(39,34,46,0)
-    c.bezierCurveTo(30,14,-30,14,-46,0);finish(c,pot?'#a94a38':'#d4efed',ink,2.4)
+    c.bezierCurveTo(30,14,-30,14,-46,0);finish(c,pot?'#a94a38':'#d4efed',ink,2.4,[-46,0,92,31,'ceramic'])
+    curve(c,'#fff8dca8',1.7,-42,5,0,20,42,5)
     curve(c,pot?'#f7ae60':teal,3,-39,10,0,26,39,10)
     for(let i=-2;i<=2;i++)oval(c,i*10,22-i*i,1.9,1.9,pot?ivory:teal)
     if(pot)for(const i of [-1,1])oval(c,i*47,3,8,5,'#de8348',ink)
@@ -558,6 +560,8 @@ function pumpkin(c:C,x:number,y:number,eyes:number,lit?:number){
     curve(c,'#56804a',3,-2,-23,11,-36,16,-26)
     for(const i of [-1,1])oval(c,16*i,2,20,24,'#e87523',ink)
     oval(c,0,2,20,25,'#ff9636','#9e4320')
+    curve(c,'#ffdc7f8f',2.2,-20,-18,-29,-15,-30,-7)
+    curve(c,'#82340760',2.4,29,5,29,14,21,21)
     line(c,'#ffbe53',2,-13,-16,-8,-18)
     function opening(points:number[],warm:string){
       path(c,points,'#532e35',ink,1.6)
@@ -632,7 +636,7 @@ function bell(c:C,x:number,y:number,tilt:number,clapper:number){
   at(c,x,y,tilt,()=>{
     oval(c,0,-2,5,5,'',ink,3);oval(c,clapper,30,5,6,'#e27831',ink)
     c.beginPath();c.moveTo(-19,26);c.bezierCurveTo(-9,23,-18,0,0,0)
-    c.bezierCurveTo(18,0,9,23,19,26);c.closePath();finish(c,gold,ink,2)
+    c.bezierCurveTo(18,0,9,23,19,26);c.closePath();finish(c,gold,ink,2,[-19,0,38,26,'gold'])
     box(c,-20,24,40,7,3,'#e5992d')
     line(c,ivory,3,-6,7,-8,15)
     star(c,4,15,6,ivory)
@@ -682,10 +686,10 @@ function sock(t:number,s:Stage):Shot{
         const h=13+28*pull
         c.beginPath();c.moveTo(-14,0);c.lineTo(-14,h-8);c.bezierCurveTo(-46,h-3,-38,h+29,-15,h+19)
         c.lineTo(7,h+9);c.quadraticCurveTo(17,h+6,14,h-6);c.lineTo(14,0)
-        c.closePath();finish(c,rose,ink,2.4)
+        c.closePath();finish(c,rose,ink,2.4,[-34,0,48,h+19,'velvet'])
         curve(c,ivory,3,-23,h,-13,h+3,-14,h+16)
         star(c,0,26,8,ivory)
-        box(c,-20,-4-7*cuff,40,12+7*cuff,6,ivory)
+        box(c,-20,-4-7*cuff,40,12+7*cuff,6,ivory,ink,2,'cotton')
         oval(c,0,-3-7*cuff,18,2+4*peek,'#602f3f',ink)
       })
     }}
@@ -711,12 +715,14 @@ function gift(t:number,s:Stage):Shot{
       c.save();pinch(c,l,r)
       box(c,118,rim,132,275-rim,7,'#ce3846')
       box(c,119,rim+4,130,9,3,'#a52640','')
-      box(c,171,rim+1,24,273-rim,0,'#ffca5a','#a34c25',1.5)
+      box(c,171,rim+1,24,273-rim,0,'#ffca5a','#a34c25',1.5,'silk')
+      line(c,'#641b3654',2.7,197,rim+6,197,271)
+      line(c,'#ffebaeaa',1.6,174,rim+6,174,270)
       for(const x of [145,221])for(const y of [239,260])star(c,x,y,6,ivory)
       line(c,'#ffad87',3,124,rim+3,244,rim+3)
       at(c,lidX,lidY,angle,()=>{
         box(c,-72,-11,144,22,5,'#e54750')
-        box(c,-13,-11,24,22,1,'#fbb941')
+        box(c,-13,-11,24,22,1,'#fbb941',ink,2,'silk')
         for(const i of [-1,1]){
           oval(c,i*13,-19+7*untie,17-12*untie,8-5*untie,'',gold,5,i*-.45)
           curve(c,gold,5,0,-12,i*29,-33+16*untie,i*(27+29*untie),-3+10*untie)

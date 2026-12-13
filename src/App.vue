@@ -14,6 +14,7 @@ import {listen,type UnlistenFn} from '@tauri-apps/api/event'
 import {PawPrint,ArrowUpRight,MoonStar,VolumeX,Leaf,Globe,MousePointer2,Copy,ClipboardPaste,FileText,CheckCheck,TerminalSquare,RotateCcw,Settings2,X,GripHorizontal,Minus,Plus,Play,Pause,Check,ShieldCheck,Search,Download,Pencil,Save,Brain,LoaderCircle,TriangleAlert,Monitor} from 'lucide-vue-next'
 import {events,eyePose,pointerInterval,stateAt,assessCatPulse,catPoseOr,type CatPointerSample,type Pose} from './runtime'
 import {readPets,portrait,type LoadedPet} from './packs'
+import {cat25Examples,type Cat25Example,type Cat25Preview} from './cat25-preview'
 import KuroCanvas from './KuroCanvas.vue'
 import RolePackPicker from './RolePackPicker.vue'
 import TodayLocalPanel from './TodayLocalPanel.vue'
@@ -166,7 +167,7 @@ function trustPointerDown(e:PointerEvent){trust.begin(e,(target.value?.getBoundi
 function trustPointerMove(e:PointerEvent){trust.move(e);travel(e)}
 function trustPointerEnd(e:PointerEvent){trust.end(e,dragging.value);end(e)}
 function trustHeart(){trust.pulse(typeof lastNativeIdle==='number'&&lastNativeIdle<300000,quiet.value,!trustActive())}
-const {scale,offset,dragging,grab,cancelGrab,menu,begin,travel,end,resetPosition,ignoreClick,dock,dockShift,peekDock,leaveDock,recallDock,walkOutDock,dockExit,finishDockExit}=usePetLayout(native,panel.value,target,error)
+const {scale,offset,dragging,grab,cancelGrab,menu,begin,travel,end,resetPosition,ignoreClick,dock,dockShift,peekDock,leaveDock,recallDock,walkOutDock,dockExit,finishDockExit,idleRoam,playIdleRoam,stopIdleRoam}=usePetLayout(native,panel.value,target,error)
 const autoplay=ref(false),autoRunning=ref(false),partnerBusy=ref(false)
 try{autoplay.value=localStorage.getItem('personal-pet:autoplay')==='true'}catch{}
 watch(autoplay,value=>{try{localStorage.setItem('personal-pet:autoplay',String(value))}catch{}},{flush:'sync'})
@@ -332,7 +333,26 @@ let ambientDue=performance.now()+18000, ambientIndex=0, lastHunt=-Infinity
 let pointerHistory:CatPointerSample[]=[]
 let unlisten:UnlistenFn|undefined
 function neutral() {gaze.value={x:0,y:0};near=false;pointerHistory=[]}
-function clearScene(){ trustShowcase.value=undefined;careScene.value=undefined;stopEdgeScene();if(occasionScene.value?.source==='preview'&&native&&panel.value)send('occasion-preview-stop');occasionScene.value=undefined;occasionTouchedAt.value=undefined;clearTimeout(occasionTimer);weatherStage.stop();if(native&&panel.value&&story.value)send('story-preview-stop');windowMotion.value=undefined;contextPlaying.value=false;keyPulse.value=false;practiceTap.value=undefined;autoRunning.value=false;theatre.value=undefined;eventCue.value=undefined;portalIcon.value=undefined;clearTimeout(storyTimer);story.value=undefined;storyBeat.value="";storyQuestion.value=false;storyReply.value="";
+function canRoam(){
+  return native&&!panel.value&&!document.hidden&&pet.value?.id==='inkcat'&&kuroSkin.value==='black'&&
+    !hidden.value&&!quiet.value&&!eco.value&&!windowTucked.value&&!weatherFullScreen.value&&!dock.value&&
+    !autoplay.value&&!autoRunning.value&&!contextPlaying.value&&!windowMotion.value&&!windowEdgeCue.value&&
+    !keyPulse.value&&!pointer.value&&!trust.intent.value&&!trust.retreat.value&&!trust.touch.value&&
+    !weatherStage.performance.value&&!cueBusy()&&!near&&gesture==='idle'&&
+    performance.now()-lastInput<180000
+}
+const cat25Preview=shallowRef<Cat25Preview>()
+let cat25Timer=0,cat25Direction:1|-1=1
+function previewCat25(example:Cat25Example){
+ if(!panel.value||quiet.value||hidden.value||kuroSkin.value!=='black')return
+ clearScene();lastInput=performance.now()
+ cat25Direction=cat25Direction===1?-1:1
+ const preview={mode:example.mode,started:performance.now(),duration:example.ms,direction:cat25Direction}
+ cat25Preview.value=preview
+ cat25Timer=window.setTimeout(()=>{if(cat25Preview.value===preview)cat25Preview.value=undefined},example.ms+50)
+}
+watch(kuroSkin,()=>{window.clearTimeout(cat25Timer);cat25Preview.value=undefined})
+function clearScene(){ window.clearTimeout(cat25Timer);cat25Preview.value=undefined;trustShowcase.value=undefined;careScene.value=undefined;stopEdgeScene();if(occasionScene.value?.source==='preview'&&native&&panel.value)send('occasion-preview-stop');occasionScene.value=undefined;occasionTouchedAt.value=undefined;clearTimeout(occasionTimer);weatherStage.stop();if(native&&panel.value&&story.value)send('story-preview-stop');windowMotion.value=undefined;contextPlaying.value=false;keyPulse.value=false;practiceTap.value=undefined;autoRunning.value=false;theatre.value=undefined;eventCue.value=undefined;portalIcon.value=undefined;clearTimeout(storyTimer);story.value=undefined;storyBeat.value="";storyQuestion.value=false;storyReply.value="";
   line.value='';suggest.value=false;draft.value='';active.value=''
   gesture='idle';expires=0;demo.value=false;ambientDue=performance.now()+18000;neutral()
 }
@@ -348,8 +368,13 @@ function update(){
   const idle=t-lastInput
   const ambient=!autoplay.value&&!story.value&&!demo.value&&!quiet.value&&!eco.value&&!active.value&&!near&&gesture==='idle'&&idle<180000&&!!pet.value?.actions.groom
   if(ambient && t>=ambientDue) {
-    gesture=quietPoses[ambientIndex++%quietPoses.length]
-    expires=t+1100;ambientDue=t+24000
+    const index=ambientIndex++
+    if(index%2===0&&canRoam()&&playIdleRoam(canRoam)){
+      ambientDue=t+24000
+    }else{
+      gesture=quietPoses[index%quietPoses.length]
+      expires=t+1100;ambientDue=t+24000
+    }
   }
   pose.value=stateAt(idle,demo.value?t-demoStart:null,gesture)
   if (pose.value==='drowsy'||pose.value==='sleep'){neutral();draft.value='';suggest.value=false;active.value=''}
@@ -361,6 +386,7 @@ function act(action:Pose,ms:number){
   gesture=action;expires=performance.now()+ms;update()
 }
 function activity(){
+  stopIdleRoam()
   if(hidden.value||demo.value)return
   haveSample=true
   const waking=['drowsy','sleep'].includes(pose.value)
@@ -1039,6 +1065,7 @@ function visibility(hide=document.hidden){
   epoch++;hidden.value=hide
   clearTimeout(tick);clearTimeout(networkPoll)
   if(hide){
+    stopIdleRoam()
     ambientContext.reset();lastNativeIdle=null
     if(native&&!panel.value){++inputFlagsEpoch;keyboard.value=false;globalMouse.value=false}
     if(native&&!panel.value&&contextEnabled.value)void setContext(false)
@@ -1144,10 +1171,10 @@ onUnmounted(()=>{window.clearInterval(trustPulseTimer);trust.clear();edgeRun++;w
           </svg>
           <i v-for="n in 5" :key="n">✦</i>
         </div>
-        <div class="float" aria-live="polite"><span id="bubble" v-if="bubble">{{bubble}}</span></div>
+        <div class="float" aria-live="polite" aria-atomic="true"><span v-if="bubble" :key="bubble" id="bubble" :data-tone="weatherStage.performance.value?'weather':line?'message':'soft'">{{bubble}}</span></div>
         <button id="pet" :aria-label="'轻触'+pet.name" ref="target" :style="{translate:(offset[0]+dockShift)+'px '+offset[1]+'px'}" @pointerenter="peekPetEdge" @pointerleave="leaveDock" @pointerdown="trustPointerDown" @pointermove="trustPointerMove" @pointerup="trustPointerEnd" @pointercancel="trustPointerEnd" @lostpointercapture="trustPointerEnd" @click="clickPet" @contextmenu.prevent="rightClick">
           <span v-if="!dock&&windowEdgeCue?.event.kind!=='top'" class="shadow"></span>
-          <KuroCanvas v-if="pet.id==='inkcat'" :pose="pose" :x="gaze.x" :y="gaze.y" :skin="kuroSkin" @skin-fallback="kuroSkin='black'" :paused="hidden" :quiet="quiet" :eco="eco" :cue="theatre?.id" :cue-run="cueRun" :event-cue="eventCue" :portal-icon="portalIcon" :wardrobe="weatherLayer" :weather-scene="weatherStage.performance.value" :window-cue="windowMotion" :physical-edge-cue="windowEdgeCue" :show-window-ledge="panel" :dock="dock" :dock-exit="dockExit" :key-active="keyPulse" :pointer="pointer" :grab="grab" :trust-snapshot="trustShowcase?.relationship??trust.snapshot.value?.relationship" :trust-intent="trust.intent.value" :trust-retreat="trust.retreat.value" :trust-touch="trustShowcase?{started:trustShowcase.started,delayMs:230}:trust.touch.value" :trust-care="careScene" :trust-blocked="quiet||(!trustShowcase&&!trustActive())" @trust-receipt="trust.receipt" :occasion="occasionScene" :occasion-touched-at="occasionTouchedAt" @occasion-shown="acknowledgeOccasion" :practice-key="practiceTap" :native-typing="keyPulse&&eventCue==='typing'" :key-serial="nativeKeySerial"/><img v-else draggable="false" :src="sprite" :alt="pet.name+' · '+labels[pose]">
+          <KuroCanvas v-if="pet.id==='inkcat'" :pose="pose" :x="gaze.x" :y="gaze.y" :skin="kuroSkin" @skin-fallback="kuroSkin='black'" :paused="hidden" :quiet="quiet" :eco="eco" :cue="theatre?.id" :cue-run="cueRun" :event-cue="eventCue" :portal-icon="portalIcon" :wardrobe="weatherLayer" :weather-scene="weatherStage.performance.value" :window-cue="windowMotion" :physical-edge-cue="windowEdgeCue" :show-window-ledge="panel" :dock="dock" :dock-exit="dockExit" :cat25-preview="cat25Preview" :idle-roam="idleRoam" :key-active="keyPulse" :pointer="pointer" :grab="grab" :trust-snapshot="trustShowcase?.relationship??trust.snapshot.value?.relationship" :trust-intent="trust.intent.value" :trust-retreat="trust.retreat.value" :trust-touch="trustShowcase?{started:trustShowcase.started,delayMs:230}:trust.touch.value" :trust-care="careScene" :trust-blocked="quiet||(!trustShowcase&&!trustActive())" @trust-receipt="trust.receipt" :occasion="occasionScene" :occasion-touched-at="occasionTouchedAt" @occasion-shown="acknowledgeOccasion" :practice-key="practiceTap" :native-typing="keyPulse&&eventCue==='typing'" :key-serial="nativeKeySerial"/><img v-else draggable="false" :src="sprite" :alt="pet.name+' · '+labels[pose]">
           <span v-if="pose==='sleep'&&!quiet&&!dock&&windowEdgeCue?.event.kind!=='top'" class="zz" aria-label="呼噜">z <sup>z</sup> <sup>Z</sup></span>
         </button>
       </div>
@@ -1253,6 +1280,10 @@ onUnmounted(()=>{window.clearInterval(trustPulseTimer);trust.clear();edgeRun++;w
           <button v-for="[state,label] in trustTierScenes" :key="state" type="button" :data-trust-preview="state" :disabled="quiet" @click="previewTrust(state)">{{label}}</button>
           <button v-for="[state,label] in trustRecoveryScenes" :key="state" type="button" :data-trust-preview="state" :disabled="quiet" @click="previewTrust('accepted',state)">{{label}}</button>
         </details>
+        <div v-if="kuroSkin==='black'" aria-label="2.5D 动作预演">
+          <button v-for="example in cat25Examples" :key="example.mode" type="button" :data-cat25-preview="example.mode"
+            :aria-pressed="cat25Preview?.mode===example.mode" :disabled="quiet" @click="previewCat25(example)">{{example.label}}</button>
+        </div>
         <button type="button" data-edge-preview="yield" :disabled="quiet" @click="previewEdge('yield')">窗边让位</button>
         <button type="button" data-edge-preview="perch" :disabled="quiet" @click="previewEdge('perch')">窗沿探头</button>
         <button type="button" data-edge-preview="top" :disabled="quiet" @click="previewEdge('top')">窗顶趴伏</button>

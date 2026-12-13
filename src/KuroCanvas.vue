@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {paintPropMaterial,preloadPropMaterials} from "./cat25-prop-material.ts"
 import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
 import {resolveSkinChoice,type SkinChoice} from './role-pack'
 import './vendor/kurocat/spec.js'
@@ -9,7 +10,7 @@ import {motion,spring,theatreFrame,sceneKind,fishMeal,linkBeat,demoEventPlans,ev
 import type {Pose} from './runtime'
 import {grabFrame,type PetGrab} from './pet-grab'
 import {trustRender,retreatBegin,retreatFrame,type RetreatTrace,type TrustVisual} from './trust-visual'
-import {dailyGesture,dailyStill,typingBeat} from './kuro-daily-gestures'
+import {dailyGesture,dailyPropReaction,dailyStill,typingBeat} from './kuro-daily-gestures'
 import {drawDemoEvent,drawSceneProps} from './kuro-props'
 import {drawPetWardrobe,type PetWardrobe,type WardrobeAnchor} from './kuro-wardrobe'
 import type {PracticeKey} from './practice-key'
@@ -21,8 +22,13 @@ import {drawWeatherRain,weatherRainPose} from './weather-rain-fx'
 import {drawWeatherSnow,weatherSnowPose} from './weather-snow-fx'
 import {drawWindowProp,windowFrame,type WindowCue} from './window-choreography'
 import {blendMotionLayer} from './motion-layer'
-import {edgeCharacterPose,maskDockPeek,type CharacterDock} from './edge-character-pose'
+import {edgeCharacterPose,maskDockPeek,drawDockGrip,drawWindowTopGrip,type CharacterDock} from './edge-character-pose'
 import {edgeWalkPose} from './edge-walk-pose'
+import type {Cat25Preview} from './cat25-preview'
+import type {IdleRoamFrame} from './idle-roam'
+import {cat25Locomotion} from './cat25-gait'
+import {drawCat25Side,type Cat25SidePose} from './cat25-side'
+import {applyCat25SceneDepth} from './cat25-scene-depth'
 import {windowEdgeFrame} from './window-edge-acting'
 import type {EdgeAction} from './window-edge-bridge'
 import {APP_PORTAL,appPortalFrame,drawAppPortal} from './app-portal'
@@ -41,7 +47,7 @@ type Renderer = {
  clearPracticeKey(state:State):void
  triggerMouseClick(state:State,skin:unknown,right:boolean):void
 }
-const props=defineProps<{pose:Pose;x:number;y:number;skin:SkinChoice;paused:boolean;quiet:boolean;eco:boolean;cue?:TheatreCue["id"];cueRun:number;eventCue?:DemoEventId;portalIcon?:CanvasImageSource|null;wardrobe?:PetWardrobe;weatherScene?:WeatherPerformance;windowCue?:{event:WindowCue;started:number};physicalEdgeCue?:{event:EdgeAction;started:number};showWindowLedge?:boolean;dock?:CharacterDock|null;dockExit?:{progress:number;side:CharacterDock['side']};nativeTyping?:boolean;practiceKey?:PracticeKey;keyActive?:boolean;pointer?:MouseBeat;keySerial?:number;occasion?:OccasionScene;occasionTouchedAt?:number;grab?:PetGrab;trustSnapshot?:TrustVisual
+const props=defineProps<{pose:Pose;x:number;y:number;skin:SkinChoice;paused:boolean;quiet:boolean;eco:boolean;cue?:TheatreCue["id"];cueRun:number;eventCue?:DemoEventId;portalIcon?:CanvasImageSource|null;wardrobe?:PetWardrobe;weatherScene?:WeatherPerformance;windowCue?:{event:WindowCue;started:number};physicalEdgeCue?:{event:EdgeAction;started:number};showWindowLedge?:boolean;cat25Preview?:Cat25Preview;idleRoam?:IdleRoamFrame;dock?:CharacterDock|null;dockExit?:{progress:number;side:CharacterDock['side']};nativeTyping?:boolean;practiceKey?:PracticeKey;keyActive?:boolean;pointer?:MouseBeat;keySerial?:number;occasion?:OccasionScene;occasionTouchedAt?:number;grab?:PetGrab;trustSnapshot?:TrustVisual
  trustIntent?:{id:string;kind:string;started:number;epoch:number};trustRetreat?:{id:number;started:number;epoch:number}
  trustTouch?:{started:number;delayMs:number};trustCare?:{kind:'feed'|'play';id:number};trustBlocked?:boolean}>()
 // undefined: manual preview; null: authorized event with generic prop.
@@ -56,10 +62,30 @@ const renderer=api.KuroRenderer
 const emit=defineEmits<{skinFallback:[];occasionShown:[OccasionScene];trustReceipt:[kind:'retreat'|'intent'|'bottom'|'care',id:number|string]}>()
 let trustTrace:RetreatTrace|null=null,traceId=0,receiptIntent='',receiptCare=0
 const selected=computed(()=>resolveSkinChoice(props.skin,{black,shorthair},api.KuroSpec.resolveSkin))
+const cat25Enabled=computed(()=>selected.value.id==='black')
 let state:State
 let ctx:CanvasRenderingContext2D|null=null, frame=0, last=-1, elapsed=0, sceneTime=0, pattern=-1
 let velocities: Record<string,number>={}
 let catLayer:HTMLCanvasElement|null=null,catCtx:CanvasRenderingContext2D|null=null
+let sideLayer:HTMLCanvasElement|null=null,sideCtx:CanvasRenderingContext2D|null=null
+function paintCat25Side(main:CanvasRenderingContext2D,pose:Cat25SidePose,weight:number,force=false){
+ const view=Math.max(0,Math.min(1,weight))
+ if(view<.028&&!force)return
+ const {width,height}=main.canvas
+ if(!sideLayer){sideLayer=document.createElement('canvas');sideCtx=sideLayer.getContext('2d')}
+ if(!sideCtx)return
+ if(sideLayer.width!==width)sideLayer.width=width
+ if(sideLayer.height!==height)sideLayer.height=height
+ sideCtx.clearRect(0,0,width,height)
+ drawCat25Side(sideCtx,{...pose,view})
+ main.save()
+ try{
+  main.setTransform(1,0,0,1,0,0)
+  // A turn is one projected model, not two translucent cats.
+  main.clearRect(0,0,width,height)
+  main.drawImage(sideLayer,0,0)
+ }finally{main.restore()}
+}
 let weatherSerial=-1,weatherStarted=0
 function weatherProgress(now:number,still:boolean){
  const scene=props.weatherScene
@@ -68,7 +94,7 @@ function weatherProgress(now:number,still:boolean){
  const frames:Record<string,number>={'heavy-rain':.75,'light-rain':.55,'forecast-rain':.63,'rain-clears':.18,'thunder':.77,'severe-thunder':.77}
  return {scene,t:still?(frames[scene.id]??.46):Math.max(0,Math.min(1,(now-weatherStarted)/scene.duration))}
 }
-function weatherComposite(main:CanvasRenderingContext2D,w:NonNullable<ReturnType<typeof weatherProgress>>,skin:unknown){
+function weatherComposite(main:CanvasRenderingContext2D,w:NonNullable<ReturnType<typeof weatherProgress>>,skin:unknown,still:boolean){
  const width=main.canvas.width,height=main.canvas.height
  if(!catLayer){catLayer=document.createElement('canvas');catCtx=catLayer.getContext('2d')}
  if(!catCtx||!catLayer)return
@@ -78,7 +104,8 @@ function weatherComposite(main:CanvasRenderingContext2D,w:NonNullable<ReturnType
  const {t}=w
  const pose=weatherFairPose(id,t,intensity)??weatherRainPose(id,t,intensity)??weatherSnowPose(id,t,intensity)
  const options={kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,hideDesk:true}
- renderer.drawScene(catCtx,skin,{...state,bodySquash:1,leftPawActive:false,rightPawActive:false,...pose},options)
+ const built={...state,bodySquash:1,leftPawActive:false,rightPawActive:false,...pose,cat25Coat:cat25Enabled.value}
+ renderer.drawScene(catCtx,skin,cat25Enabled.value?applyCat25SceneDepth(built,'weather',t,still,id):built,options)
  main.save();main.setTransform(1,0,0,1,0,0);main.clearRect(0,0,width,height)
  const draw=(layer:'back'|'front')=>{
   if(drawWeatherFair(main,id,t,width,height,layer,intensity,isDay))return
@@ -88,14 +115,16 @@ function weatherComposite(main:CanvasRenderingContext2D,w:NonNullable<ReturnType
  draw('back');main.drawImage(catLayer,0,0);draw('front');main.restore()
 }
 let lastOccasion:OccasionScene|undefined
-function occasionComposite(main:CanvasRenderingContext2D, move:OccasionFrame, skin:unknown){
+function occasionComposite(main:CanvasRenderingContext2D, move:OccasionFrame, skin:unknown,still:boolean){
  const width=main.canvas.width,height=main.canvas.height
  if(!catLayer){catLayer=document.createElement('canvas');catCtx=catLayer.getContext('2d')}
  if(!catCtx||!catLayer)return false
  if(catLayer.width!==width)catLayer.width=width
  if(catLayer.height!==height)catLayer.height=height
- const fixed={...renderer.createDefaultState(),headOffsetY:0,leftPawActive:false,rightPawActive:false,...move.pose}
- renderer.drawScene(catCtx,skin,fixed,{kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,hideDesk:true})
+ const fixed={...renderer.createDefaultState(),headOffsetY:0,leftPawActive:false,rightPawActive:false,...move.pose,cat25Coat:cat25Enabled.value}
+ const occasion=props.occasion
+ const applied=cat25Enabled.value&&occasion?applyCat25SceneDepth(fixed,'occasion',(performance.now()-occasion.started)/move.ms,still,occasion.id):fixed
+ renderer.drawScene(catCtx,skin,applied,{kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,hideDesk:true})
  main.save()
  try{
   main.setTransform(1,0,0,1,0,0);main.clearRect(0,0,width,height)
@@ -148,20 +177,54 @@ function draw(now:number,first=false){
   }:base
   if(pose){
    if(!exit)lastDockPose=base
-   const anchor=renderer.drawScene(ctx,selected.value.skin,{...renderer.createDefaultState(),...pose},
+   const anchor=renderer.drawScene(ctx,selected.value.skin,{...renderer.createDefaultState(),...pose,cat25Coat:cat25Enabled.value},
     {kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,hideDesk:true})
    const maskPose=exit?{headTilt:Number(pose.headTilt),bodyShiftX:Number(pose.bodyShiftX)}:pose as NonNullable<typeof base>
    maskDockPeek(ctx,anchor?.headCenter,maskPose,props.dock.side,exit?.progress)
+   const grip=exit?lastExitStart:base
+   if(grip)drawDockGrip(ctx,grip,props.dock.side,(selected.value.skin as {palette?:Parameters<typeof drawDockGrip>[3]}).palette,exit?.progress)
+   if(exit&&cat25Enabled.value){
+    const side=cat25Locomotion('walk',t,exit.side==='left'?1:-1,still)
+    const entered=Math.min(1,Math.max(0,(t-.18)/.16))
+    const settle=Math.min(1,Math.max(0,(t-.81)/.18))
+    paintCat25Side(ctx,{...side,returnToIdle:settle*settle*(3-2*settle)},side.weight*entered)
+   }
    if(node.value&&exit)node.value.dataset.edgeWalk=exit.progress<.3?'emerge':exit.progress<.84?'walk':'settle'
   }
   frame=still?0:requestAnimationFrame(drawFrame);return
  }
  if(node.value?.dataset.edgeWalk)delete node.value.dataset.edgeWalk
+ const roam=props.idleRoam
+ if(roam&&roam.stage!=='done'&&cat25Enabled.value&&!still&&!props.grab&&!props.occasion&&!props.weatherScene&&!props.cue&&!props.eventCue&&!props.windowCue&&!props.physicalEdgeCue&&!props.pointer&&!props.keyActive){
+  trustTrace=null;clearStageMarkers()
+  const gait=roam.gait
+  renderer.drawScene(ctx,selected.value.skin,{...renderer.createDefaultState(),cat25Coat:true,headYaw:gait.gaze*.48,
+   headTilt:gait.lean*.12,eyeGazeX:gait.gaze,blinkProgress:gait.blink,hideSleepMarks:true},
+   {kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,hideDesk:true})
+  paintCat25Side(ctx,{...gait,returnToIdle:gait.settle},gait.weight)
+  frame=requestAnimationFrame(drawFrame);return
+ }
+ const rehearsal=props.cat25Preview
+ if(rehearsal&&cat25Enabled.value&&!props.quiet){
+  const t=Math.min(1,Math.max(0,(now-rehearsal.started)/rehearsal.duration))
+  if(t<1){
+   trustTrace=null;clearStageMarkers()
+   const pose=cat25Locomotion(rehearsal.mode,t,rehearsal.direction,still)
+   const skin=selected.value.skin
+   renderer.drawScene(ctx,skin,{...renderer.createDefaultState(),cat25Coat:true,headYaw:pose.gaze*.48,
+    headTilt:pose.lean*.12,eyeGazeX:pose.gaze,blinkProgress:pose.blink,hideSleepMarks:true},
+    {kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,hideDesk:true})
+   paintCat25Side(ctx,pose,pose.weight,true)
+   if(node.value)node.value.dataset.cat25Preview=rehearsal.mode
+   frame=still?0:requestAnimationFrame(drawFrame);return
+  }
+ }
+ if(node.value?.dataset.cat25Preview)delete node.value.dataset.cat25Preview
  const occasion=props.occasion
  if(occasion&&!props.grab&&!props.quiet){
   const age=now-occasion.started
   const special=findOccasionFrame(occasion.id,age,occasion.phase,still,props.occasionTouchedAt===undefined?undefined:Math.max(0,now-props.occasionTouchedAt))
-  if(special&&age<=special.ms+120&&occasionComposite(ctx,special,selected.value.skin)){
+  if(special&&age<=special.ms+120&&occasionComposite(ctx,special,selected.value.skin,still)){
    trustTrace=null;clearStageMarkers(true)
    if(node.value&&node.value.dataset.occasion!==occasion.id)node.value.dataset.occasion=occasion.id
    const hold=still||occasion.id==='holiday-ghost'
@@ -243,7 +306,7 @@ function draw(now:number,first=false){
  const meal=props.cue==='eatFish'?fishMeal(still?1.6:t):null
  const theatreMouth=meal?Math.max(.25*meal.opening,.26*meal.chew):q.mouth
  const weather=props.grab?undefined:weatherProgress(now,still)
- if(weather){trustTrace=null;clearStageMarkers();weatherComposite(ctx,weather,skin);if(!still)frame=requestAnimationFrame(drawFrame);else frame=0;return}
+ if(weather){trustTrace=null;clearStageMarkers();weatherComposite(ctx,weather,skin,still);if(!still)frame=requestAnimationFrame(drawFrame);else frame=0;return}
  const desk=deskVisibility({
   blocked:!!(props.grab||props.quiet||props.pose==='sleep'||scene||portal||(event&&!useUpstreamTyping&&!props.keyActive&&event!=='click')),
   typing:useUpstreamTyping||!!props.keyActive||props.cue==='type',pointing:!!pointer,manualMouse:event==='click',
@@ -268,6 +331,10 @@ function draw(now:number,first=false){
  const fishContact=portal||windowPose||event?undefined:fishPose(props.cue,stagedTime)
  if(fishContact)rendered={...rendered,...fishContact}
  if(gesture&&!portal&&!windowPose)rendered={...rendered,...gesture.rig}
+ else if(scene&&!event&&!portal&&!windowPose&&cat25Enabled.value){
+   const accents=dailyPropReaction(props.cue,stagedTime)
+   if(accents)rendered={...rendered,...accents}
+ }
  const appearanceBlocked=!!(props.grab||props.trustBlocked||story||portal||windowPose||liveMouse||props.dock||props.keyActive||props.quiet)
  const trustBefore={bodyShiftX:Number(rendered.bodyShiftX)||0,earFold:Number(rendered.earFold)||0}
  const reply=props.trustRetreat
@@ -293,6 +360,14 @@ function draw(now:number,first=false){
   if(shown&&node.value.dataset.mouseStage!==shown)node.value.dataset.mouseStage=shown
   else if(!shown&&node.value.dataset.mouseStage)delete node.value.dataset.mouseStage
  }
+ if(cat25Enabled.value){
+   rendered={...rendered,cat25Coat:true,cat25MouseReach:!!liveMouse}
+   if(!windowPose&&!grabbed&&(event||portal)){
+     const eventDuration=event?demoEventPlans[event].ms:APP_PORTAL.ms
+     const cueStart=portal?portalStart:now-t*1000
+     rendered=applyCat25SceneDepth(rendered,'event',(now-cueStart)/eventDuration,still,event??APP_PORTAL.id)
+   }
+ }
  const supportCtx=ctx
  const topOffset=(windowPose?.rigOffsetY??0)*supportCtx.canvas.height/320
  function drawAtSupport<T>(paint:()=>T){
@@ -301,8 +376,8 @@ function draw(now:number,first=false){
    try{supportCtx.translate(0,topOffset);return paint()}finally{supportCtx.restore()}
  }
  if(topOffset)ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height)
- const anchor=topOffset?drawAtSupport(()=>renderer.drawScene(supportCtx,skin,rendered,{kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,...desk}))
-  :renderer.drawScene(ctx,skin,rendered,{kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,...desk})
+ const anchor=topOffset?drawAtSupport(()=>renderer.drawScene(supportCtx,skin,rendered,{kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,paintPropMaterial,...desk}))
+  :renderer.drawScene(ctx,skin,rendered,{kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,paintPropMaterial,...desk})
  if(reply&&trustTrace&&anchor&&!appearanceBlocked){
   const step=retreatFrame(trustTrace,{epoch:reply.epoch,episodeId:reply.id,retreatId:reply.id,groupId:reply.id,now,
    visible:!document.hidden,unobscured:!appearanceBlocked,painted:true,
@@ -323,6 +398,7 @@ function draw(now:number,first=false){
   receiptCare=care.id;emit('trustReceipt','care',care.id)
  }
  if(windowPose)drawWindowProp(ctx,windowPose)
+ if(windowPose&&physicalEdge?.event.kind==='top')drawWindowTopGrip(ctx,windowPose,(selected.value.skin as {palette?:Parameters<typeof drawDockGrip>[3]}).palette)
  if(windowPose&&physicalEdge?.event.kind==='top'&&physicalEdge.event.contact&&props.showWindowLedge){
   const y=physicalEdge.event.contact.v*320
   ctx.save()
@@ -338,9 +414,9 @@ function draw(now:number,first=false){
   if(windowPose)node.value.dataset.windowStage=windowPose.stage
   else delete node.value.dataset.windowStage
  }
- if(!scene&&!event&&!portal&&props.pose!=='sleep')drawAtSupport(()=>drawPetWardrobe(supportCtx,anchor,props.wardrobe,sceneTime,still))
+ if(!windowPose?.cat.windowTop&&!scene&&!event&&!portal&&props.pose!=='sleep')drawAtSupport(()=>drawPetWardrobe(supportCtx,anchor,props.wardrobe,sceneTime,still))
  if(portal){
-  drawAppPortal(ctx,portal,props.portalIcon??null)
+  drawAppPortal(ctx,portal,props.portalIcon??null,paintPropMaterial)
   if(node.value&&node.value.dataset.portalStage!==portal.stage)node.value.dataset.portalStage=portal.stage
  }else if(node.value?.dataset.portalStage)delete node.value.dataset.portalStage
  if(event&&!useUpstreamTyping)drawDemoEvent(ctx,event,still?(event==="click"?1.4:.95):t)
@@ -354,6 +430,9 @@ onMounted(()=>{
  const scale=Math.max(1,Math.min(2,window.devicePixelRatio||1))
  c.width=Math.round(360*scale);c.height=Math.round(320*scale)
  ctx=c.getContext('2d');reset();reduced.addEventListener('change',reset)
+ void preloadPropMaterials().then(ready=>{
+  if(ready && node.value===c && ctx && !frame && !props.paused)draw(performance.now(),true)
+ })
 })
 // Keep momentum across pose changes; only the new action timer is reset.
 watch(()=>[props.pose,props.cueRun,props.eventCue,props.cue],()=>{
@@ -367,10 +446,10 @@ watch(()=>[props.dock?.side,props.dock?.phase],()=>{
  if(!frame&&ctx&&!props.paused)draw(edgeStart,true)
 })
 watch(()=>props.practiceKey,(key,previous)=>{if(previous&&!key&&state)renderer.clearPracticeKey(state)})
-watch(()=>[props.wardrobe,props.keySerial,props.weatherScene?.serial,props.windowCue,props.physicalEdgeCue,props.pointer,props.keyActive,props.practiceKey,props.occasion,props.occasionTouchedAt,props.grab,props.trustSnapshot,props.trustIntent,props.trustRetreat,props.trustTouch,props.trustBlocked],()=>{if(!frame&&ctx&&!props.paused)draw(performance.now(),true)})
+watch(()=>[props.wardrobe,props.keySerial,props.weatherScene?.serial,props.windowCue,props.cat25Preview,props.idleRoam,props.physicalEdgeCue,props.pointer,props.keyActive,props.practiceKey,props.occasion,props.occasionTouchedAt,props.grab,props.trustSnapshot,props.trustIntent,props.trustRetreat,props.trustTouch,props.trustBlocked],()=>{if(!frame&&ctx&&!props.paused)draw(performance.now(),true)})
 onUnmounted(()=>{if(frame)cancelAnimationFrame(frame); reduced.removeEventListener('change',reset)})
 </script>
-<template><canvas ref="node" class="kuro-art" :data-kuro-skin="selected.id" :data-kuro-action="cue" :data-kuro-run="cueRun" :data-kuro-scene="sceneKind(cue)" :data-kuro-event="eventCue" :data-weather-code="paused||quiet?undefined:weatherScene?.code" :data-weather-origin="paused||quiet?undefined:weatherScene?.origin" :data-weather-stage="paused||quiet?undefined:weatherScene?.id" :data-kuro-prop="portalSelected()?'app-portal':eventCue?demoEventPlans[eventCue].prop:undefined" aria-hidden="true"></canvas></template>
+<template><canvas ref="node" class="kuro-art" :data-kuro-skin="selected.id" :data-idle-roam="idleRoam?.stage" :data-kuro-action="cue" :data-kuro-run="cueRun" :data-kuro-scene="sceneKind(cue)" :data-kuro-event="eventCue" :data-weather-code="paused||quiet?undefined:weatherScene?.code" :data-weather-origin="paused||quiet?undefined:weatherScene?.origin" :data-weather-stage="paused||quiet?undefined:weatherScene?.id" :data-kuro-prop="portalSelected()?'app-portal':eventCue?demoEventPlans[eventCue].prop:undefined" aria-hidden="true"></canvas></template>
 <style scoped>
 .kuro-art{display:block;width:100%;height:auto;position:absolute;left:0;bottom:0;pointer-events:none}
 /* Only the user-selected pet scale may resize the canvas, never a cue. */

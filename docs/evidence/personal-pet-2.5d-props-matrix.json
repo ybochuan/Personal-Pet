@@ -1,0 +1,173 @@
+{
+  "summary": [
+    {
+      "dpi": 1,
+      "scale": 100,
+      "reduced": false,
+      "decoded": [
+        [
+          512,
+          512
+        ],
+        [
+          576,
+          288
+        ]
+      ],
+      "counts": {
+        "base": 14,
+        "theatre": 21,
+        "events": 20,
+        "portal": 2,
+        "wardrobe": 3,
+        "holiday": 20,
+        "anniversary": 7,
+        "todo": 10,
+        "lead": 75,
+        "weather": 41,
+        "peek": 2,
+        "park": 2,
+        "exit": 2,
+        "top": 6,
+        "edge": 8,
+        "grab": 6,
+        "window": 5,
+        "badge": 54,
+        "lateral": 4,
+        "ledge": 2,
+        "trust": 11,
+        "intent": 15,
+        "mouse": 5,
+        "keys": 2,
+        "fallback": 3
+      },
+      "frames": 1696,
+      "bitmapCases": 223,
+      "borderCases": 0
+    },
+    {
+      "dpi": 1.25,
+      "scale": 70,
+      "reduced": false,
+      "decoded": [
+        [
+          512,
+          512
+        ],
+        [
+          576,
+          288
+        ]
+      ],
+      "counts": {
+        "base": 1,
+        "theatre": 7,
+        "events": 1,
+        "portal": 2,
+        "holiday": 1,
+        "anniversary": 1,
+        "todo": 1,
+        "weather": 3,
+        "peek": 2,
+        "park": 2,
+        "exit": 2,
+        "top": 6,
+        "edge": 8,
+        "grab": 6,
+        "ledge": 2,
+        "trust": 5,
+        "mouse": 5,
+        "keys": 1,
+        "fallback": 3
+      },
+      "frames": 291,
+      "bitmapCases": 17,
+      "borderCases": 0
+    },
+    {
+      "dpi": 2,
+      "scale": 160,
+      "reduced": false,
+      "decoded": [
+        [
+          512,
+          512
+        ],
+        [
+          576,
+          288
+        ]
+      ],
+      "counts": {
+        "base": 1,
+        "theatre": 7,
+        "events": 1,
+        "portal": 2,
+        "holiday": 1,
+        "anniversary": 1,
+        "todo": 1,
+        "weather": 3,
+        "peek": 2,
+        "park": 2,
+        "exit": 2,
+        "top": 6,
+        "edge": 8,
+        "grab": 6,
+        "ledge": 2,
+        "trust": 5,
+        "mouse": 5,
+        "keys": 1,
+        "fallback": 3
+      },
+      "frames": 291,
+      "bitmapCases": 17,
+      "borderCases": 0
+    },
+    {
+      "dpi": 1.5,
+      "scale": 100,
+      "reduced": true,
+      "decoded": [
+        [
+          512,
+          512
+        ],
+        [
+          576,
+          288
+        ]
+      ],
+      "counts": {
+        "base": 14,
+        "theatre": 21,
+        "events": 20,
+        "portal": 2,
+        "wardrobe": 3,
+        "holiday": 20,
+        "anniversary": 7,
+        "todo": 10,
+        "lead": 75,
+        "weather": 41,
+        "peek": 2,
+        "park": 2,
+        "exit": 2,
+        "top": 6,
+        "edge": 8,
+        "grab": 6,
+        "window": 5,
+        "badge": 54,
+        "lateral": 4,
+        "ledge": 2,
+        "trust": 11,
+        "intent": 15,
+        "mouse": 5,
+        "keys": 2,
+        "fallback": 3
+      },
+      "frames": 340,
+      "bitmapCases": 223,
+      "borderCases": 0
+    }
+  ],
+  "failure": []
+}

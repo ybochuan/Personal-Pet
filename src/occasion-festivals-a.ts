@@ -1,3 +1,4 @@
+import { polygonRelief, relieve, type Relief } from './occasion-materials.ts'
 // Fixed Kuro stage (360 × 320). The same sampled coordinates drive both the rig
 // and its props. No animation-owned playback clock, text bubbles or desktop state.
 type Phase='day'|'7d'|'3d'|'1d'
@@ -26,22 +27,22 @@ function track(t:number,...keys:[number,number,number][]){
 
 const ink='#40323d',paper='#fff5df',gold='#ffd276',red='#e4433c',wine='#8e292a'
 const pine='#225443',jade='#62a85d',sky='#9fe1ea'
-function finish(c:C,fill:string,edge:string,w:number){
- if(fill){c.fillStyle=fill;c.fill()}
+function finish(c:C,fill:string,edge:string,w:number,surface?:Relief){
+ if(fill){c.fillStyle=fill;c.fill();if(surface)relieve(c,fill,surface)}
  if(edge){c.strokeStyle=edge;c.lineWidth=w;c.stroke()}
 }
-function oval(c:C,x:number,y:number,rx:number,ry:number,fill:string,edge='',w=1.7,angle=0){
- c.beginPath();c.ellipse(x,y,rx,ry,angle,0,Math.PI*2);finish(c,fill,edge,w)
+function oval(c:C,x:number,y:number,rx:number,ry:number,fill:string,edge='',w=1.7,angle=0,material:Relief[4]='round'){
+ c.beginPath();c.ellipse(x,y,rx,ry,angle,0,Math.PI*2);finish(c,fill,edge,w,[x-rx,y-ry,2*rx,2*ry,material])
 }
-function box(c:C,x:number,y:number,w:number,h:number,fill:string,edge=ink,r=3){
- c.beginPath();c.roundRect(x,y,w,h,r);finish(c,fill,edge,1.8)
+function box(c:C,x:number,y:number,w:number,h:number,fill:string,edge=ink,r=3,material:Relief[4]='paper'){
+ c.beginPath();c.roundRect(x,y,w,h,r);finish(c,fill,edge,1.8,[x,y,w,h,material])
 }
 function trace(c:C,xy:number[]){
  c.beginPath();c.moveTo(xy[0],xy[1])
  for(let i=2;i<xy.length;i+=2)c.lineTo(xy[i],xy[i+1])
 }
 function panel(c:C,fill:string,edge:string,...xy:number[]){
- trace(c,xy);c.closePath();finish(c,fill,edge,1.7)
+ trace(c,xy);c.closePath();finish(c,fill,edge,1.7,polygonRelief(xy))
 }
 function line(c:C,color:string,w:number,...xy:number[]){
  trace(c,xy);finish(c,'',color,w)
@@ -66,7 +67,7 @@ function glyph(c:C,text:string,size:number,color:string,x:number,y:number){
 function leaf(c:C,x:number,y:number,angle:number,length:number,width:number,color:string){
  place(c,x,y,angle,()=>{
   c.beginPath();c.moveTo(0,0);c.quadraticCurveTo(length*.46,-width,length,0)
-  c.quadraticCurveTo(length*.46,width,0,0);finish(c,color,pine,1.45)
+  c.quadraticCurveTo(length*.46,width,0,0);finish(c,color,pine,1.45,[0,-width/2,length,width,'leaf'])
   bend(c,'#d1dd89',1.25,2,0,length*.58,-1,length-3,0)
  })
 }
@@ -173,7 +174,7 @@ function dragonBoat(t:number,phase:Phase,bonus:boolean){
     c.beginPath();c.moveTo(root.x,root.y)
     c.quadraticCurveTo(174+10*cup-8*fold,228-42*cup+7*fold,tip.x,tip.y)
     c.quadraticCurveTo(185+12*cup-7*fold,275-43*cup,root.x,root.y)
-    finish(c,'#88b869',pine,1.6)
+    finish(c,'#88b869',pine,1.6,[root.x,tip.y,tip.x-root.x,root.y-tip.y,'leaf'])
     bend(c,'#e5ee9f',1.6,root.x,root.y,181+10*cup-14*fold,251-43*cup-7*fold,tip.x,tip.y)
    }
    flap()
@@ -202,6 +203,11 @@ function dragonBoat(t:number,phase:Phase,bonus:boolean){
    const w=26-3*cinch,top=-5*cup-25*fold,base=8+15*cup
    panel(c,'#4e9352',pine,-w,top+28*fold,0,top,w,top+28*fold,30,base-5,8,base+2,-31,base-5)
    panel(c,'#82b660',pine,-30,base-5,-w,top+28*fold,0,top,7,base+2)
+   // Fine veins live beneath the cord and move with the folding flap.
+   for(const q of [.32,.55,.77]){
+    const vx=mix(-w,0,q),vy=top+28*fold*(1-q)
+    line(c,'#e3eea294',1.15,vx+1,vy+2,mix(vx,7,.36),mix(vy,base+2,.36))
+   }
    line(c,'#c2d874',1.5,-24,base-5,-1,top+6,1,base-3)
    if(fold>0){
     panel(c,'#347554',pine,26,base-6,0,top,5+13*(1-fold),base,9,base+2)
@@ -209,7 +215,9 @@ function dragonBoat(t:number,phase:Phase,bonus:boolean){
    }
    if(wrap>0){
     const span=w+7*(1-taut)
+    bend(c,'#271d164f',4.7,-span,5.6,-2,19.6-9*taut,-span+2*span*wrap,3.6)
     bend(c,gold,3.2,-span,4,-2,18-9*taut,-span+2*span*wrap,2)
+    bend(c,'#fff2baba',.95,-span,3.2,-2,17.2-9*taut,-span+2*span*wrap,1.2)
     line(c,gold,2.7,2-9*wrap,8-23*wrap,2,8,2+6*wrap,8+13*wrap)
     if(knot>0){
      for(const s of [-1,1])oval(c,2+s*6,4,6.5*knot,3.6*knot,'',gold,2.3,-s*.55)
@@ -262,7 +270,7 @@ function rabbit(c:C,x:number,y:number,ear:number,tilt:number,lit:number,frame:bo
     if(!frame)oval(c,0,-11,2.7,10,'#ed8d77')
    })
   }
-  oval(c,0,0,24,19,shell,edge,2.1)
+  oval(c,0,0,24,19,shell,edge,2.1,0,frame?'glass':'wax')
   for(const x of [-12,0,12])oval(c,x,0,10,18,'',frame?edge:'#df954b',1.25)
   if(frame){line(c,edge,1.7,-24,0,24,0);return}
   oval(c,0,0,19,14,lit>.35?'#ffedbd':'#f6e7d2')
@@ -420,6 +428,7 @@ function eve(t:number,phase:Phase,bonus:boolean){
 function packet(c:C,x:number,y:number,angle:number,sealed:boolean,flip:number){
  place(c,x,y,angle,()=>{
   box(c,-19,-25,38,51,red,wine)
+  line(c,'#ffb29591',1.4,-16,-20,-16,21,15,21)
   if(!sealed||flip>.5){
    panel(c,'#ffe8bc',wine,-18,-24,0,-38,18,-24,0,-12)
    if(sealed){
@@ -429,7 +438,7 @@ function packet(c:C,x:number,y:number,angle:number,sealed:boolean,flip:number){
    panel(c,'#d53230',wine,-19,-24,0,-12,19,-24,19,25,-19,25)
   }else{
    panel(c,'#fd6851',wine,-19,-24,0,-9,19,-24)
-   oval(c,0,-10,6,6,gold,wine)
+   oval(c,0,-10,6,6,gold,wine,1.7,0,'gold')
    oval(c,0,7,11,11,'',gold,1.5);glyph(c,'福',15,gold,0,7)
   }
  })
@@ -538,6 +547,9 @@ function longtaitou(t:number,phase:Phase){
     const y=219+6*i
     line(c,ink,5,left.x,y,sort?right.x:218,y+(sort?9*i*(1-k):0))
     line(c,'#cb9458',3,left.x,y,sort?right.x:218,y+(sort?9*i*(1-k):0))
+    const sheen=c.createLinearGradient(left.x,y,sort?right.x:218,y)
+    sheen.addColorStop(0,'#70482973');sheen.addColorStop(.32,'#fff8ddc4');sheen.addColorStop(1,'#76472d60')
+    c.strokeStyle=sheen;c.lineWidth=1.4;c.stroke()
    }
    if(sort)return
    for(let i=0;i<6;i++){
@@ -650,7 +662,7 @@ function labor(t:number,phase:Phase,bonus:boolean){
 // 儿童节: a missed swat leaves the bubble intact. The pause and burst share
 // the same nose anchor. Only the fragments exist after contact.
 function bubble(c:C,x:number,y:number,r:number){
- oval(c,x,y,r,r,'#91dced44','#80c0d7',1.8)
+ oval(c,x,y,r,r,'#91dced44','#80c0d7',1.8,0,'glass')
  bend(c,'#ffe6f1',2,x-r*.81,y+r*.35,x,y+r*1.46,x+r*.81,y+r*.35)
  oval(c,x-r*.35,y-r*.47,r*.28,r*.13,'#ffffff','',0,-.62)
  oval(c,x+r*.43,y-r*.18,r*.09,r*.09,'#e6fdff')

@@ -1,5 +1,7 @@
 // Weather theatre in the original KuroCat 360 × 320 rig. All time is cue progress.
 // Draw back, then the one hideDesk renderer frame using weatherRainPose, then front.
+import {canopyPanels,fabric,glaze} from './weather-material.ts'
+import {paintPropMaterial} from './cat25-prop-material.ts'
 import {drawNightAir} from './weather-fair-fx.ts'
 type C = CanvasRenderingContext2D
 type Pt = { x: number; y: number }
@@ -224,18 +226,22 @@ function line(c:C,color:string,width:number,x:number,y:number,x2:number,y2:numbe
 }
 function bead(c:C,x:number,y:number,r:number,falling=false) {
   c.lineWidth=1.15
+  // Subpixel spray stays a single paint; resolved beads refract the sky.
+  const water=r>2.7?glaze(c,x,y,r*1.27,'#ffffff','#9be4ed','#4e89b4'):dew
   if(falling){
     c.beginPath(); c.moveTo(x,y-1.8*r)
     c.bezierCurveTo(x-.2*r,y-r,x-1.1*r,y-.4*r,x-r,y+.2*r)
     c.bezierCurveTo(x-.85*r,y+1.4*r,x+.85*r,y+1.4*r,x+r,y+.2*r)
     c.quadraticCurveTo(x+r,y-.42*r,x,y-1.8*r)
-    c.fillStyle=dew; c.fill(); c.strokeStyle=sea; c.stroke()
-  }else oval(c,x,y,r,r*.86,dew,sea)
+    c.fillStyle=water; c.fill(); c.strokeStyle=sea; c.stroke()
+  }else oval(c,x,y,r,r*.86,water,sea)
   oval(c,x-.31*r,y-.19*r,.29*r,.31*r,milk)
 }
 function pool(c:C,x:number,rx:number) {
   c.lineWidth=1.55
-  oval(c,x,243,rx,10,'rgba(132,201,224,.50)','#598ea6')
+  oval(c,x,245,rx-1,10,'#33557237')
+  oval(c,x,243,rx,10,fabric(c,x,233,x+3,253,'#c6ebfdbb','#6cabcf9e','#a2e8f9d6'),'#598ea6')
+  paintPropMaterial(c,'puddle',x-rx,233,rx*2,20)
   line(c,'#f1ffff',2,x-rx*.83,241,x-rx*.52,241)
   line(c,'#edffff',1.65,x+rx*.33,247,x+rx*.68,247)
 }
@@ -283,7 +289,10 @@ function curtain(c:C,t:number,count:number,edge:number,speed:number) {
 function eave(c:C,x:number,right:number) {
   c.beginPath();c.moveTo(x,52); c.lineTo(x+11,38)
   c.lineTo(right,38); c.lineTo(right-5,52); c.closePath()
-  c.fillStyle='#78959d';c.strokeStyle='#455f71';c.lineWidth=2;c.fill();c.stroke()
+  c.fillStyle=fabric(c,x,38,x+1,53,'#b7d0d3','#7997a2','#496573')
+  c.strokeStyle='#455f71';c.lineWidth=2;c.fill();c.stroke()
+  paintPropMaterial(c,'walnut',x,38,right-x,15)
+  for(let u=x+22;u<right-5;u+=20)line(c,'#354c5c58',1.4,u,49,u+6,39)
   line(c,'#c5dce1',2,x+13,41,right-6,41)
   line(c,'#775f54',5,x+2,54,right-6,54)
   line(c,'#eac8a4',2,x+4,53,right-6,53)
@@ -291,8 +300,9 @@ function eave(c:C,x:number,right:number) {
 function fog(c:C,t:number,cold:boolean,front:boolean) {
   if(!front){
     c.beginPath();c.roundRect(63,71,107,144,11)
-    c.fillStyle='rgba(156,195,208,.24)'; c.strokeStyle='#8cabb7'
+    c.fillStyle=fabric(c,65,73,162,206,'#d8f8ff91','#92acbd52','#7b9cb99d'); c.strokeStyle='#8cabb7'
     c.lineWidth=3;c.fill();c.stroke()
+    paintPropMaterial(c,cold?'frost':'rainGlass',63,71,107,144)
     c.save();c.clip()
     for(let i=0;i<3;i++){
       const x=86+i*18+16*Math.sin(5*t+i),y=121+27*i
@@ -390,7 +400,9 @@ function ice(c:C,t:number,large:boolean,front:boolean,k:number) {
   c.beginPath();c.moveTo(-rx,0);c.lineTo(-rx*.63,-ry*.8)
   c.lineTo(rx*.34,-ry);c.lineTo(rx*.87,-ry*.41);c.lineTo(rx,ry*.25)
   c.lineTo(rx*.43,ry);c.lineTo(-rx*.56,ry*.81);c.closePath()
-  c.fillStyle='rgba(165,219,247,.83)';c.strokeStyle='#5085ac';c.lineWidth=1.65;c.fill();c.stroke()
+  c.fillStyle=fabric(c,-rx*.5,-ry,-rx*.5,ry,'#f4ffffdb','#addcf7cb','#588bc4ef')
+  c.strokeStyle='#5085ac';c.lineWidth=1.65;c.fill();c.stroke()
+  if(rx>8)paintPropMaterial(c,'frost',-rx,-ry,rx*2,ry*2)
   c.clip()
   const glint=rx*(-1.5+3*ease(t,.26,.72))
   line(c,milk,5,glint-10,ry,glint+6,-ry);line(c,milk,2,glint-1,ry,glint+15,-ry)
@@ -401,7 +413,10 @@ function boot(c:C,paw:Pt,side:number) {
   c.save();c.translate(paw.x,paw.y);c.scale(side,1)
   c.beginPath();c.moveTo(-8,-15);c.lineTo(8,-15);c.lineTo(8,-4)
   c.bezierCurveTo(15,-4,18,1,14,6);c.lineTo(-8,6);c.closePath()
-  c.fillStyle='#f2b942';c.strokeStyle='#855736';c.lineWidth=2;c.fill();c.stroke()
+  c.fillStyle=fabric(c,-6*side,-5,11*side,4,'#ffe596','#f2b942','#ce6c2f')
+  c.strokeStyle='#855736';c.lineWidth=2;c.fill();c.stroke()
+  paintPropMaterial(c,'wetNylon',-9,-16,27,23)
+  line(c,'#ffefbc',1.75,9,-2,13,0)
   line(c,'#965333',3,-7,6,14,6);line(c,'#f48a40',5,-8,-15,8,-15)
   line(c,'#ffe9ab',1.8,4,-10,4,-5)
   c.restore()
@@ -426,6 +441,7 @@ function canopy(c:C,id:string,t:number,open:number) {
   const edge=top+height
   // Anchor at the left spoke, clear of the pupil even while opening.
   line(c,ink,3.7,center-44*open,edge-5,grip.x,grip.y)
+  line(c,'#ffefe0d4',1.1,center-44*open-.6,edge-4,grip.x-.6,grip.y-2)
   c.beginPath();c.moveTo(grip.x,grip.y)
   c.bezierCurveTo(grip.x-3,grip.y+11,grip.x-14,grip.y+8,grip.x-13,grip.y)
   c.strokeStyle='#86596e';c.lineWidth=4;c.stroke()
@@ -436,9 +452,10 @@ function canopy(c:C,id:string,t:number,open:number) {
     const x=center+radius*(1-j*.5)
     c.quadraticCurveTo(x-radius*.25,edge-2-10*open,x-radius*.5,edge)
   }
-  const shade=c.createLinearGradient(center-radius,top,center+radius,edge)
-  shade.addColorStop(0,'#ffbfa9');shade.addColorStop(.52,'#e68992');shade.addColorStop(1,'#b95978')
+  const shade=fabric(c,center-radius*.52,top,center+radius*.48,edge,'#ffd3bc','#e78990','#9d4162')
   c.closePath();c.fillStyle=shade;c.strokeStyle=ink;c.lineWidth=2.3;c.fill();c.stroke()
+  paintPropMaterial(c,'wetNylon',center-radius,top,radius*2,height)
+  canopyPanels(c,center,top,radius,height)
   for(let s=-1;s<=1;s++){
     c.beginPath();c.moveTo(center,top+1)
     c.quadraticCurveTo(center+s*radius*.42,top+height*.24,center+s*radius*.5,edge-2)
@@ -469,7 +486,9 @@ function forecast(c:C,t:number) {
   c.beginPath();c.moveTo(-91,0);c.quadraticCurveTo(-73,-10,-24,-10)
   c.lineTo(-28,-4);c.lineTo(-23,1);c.lineTo(-27,5);c.lineTo(-23,10)
   c.quadraticCurveTo(-70,10,-91,0);c.closePath()
-  c.fillStyle='#e98e93';c.strokeStyle=ink;c.lineWidth=2;c.fill();c.stroke()
+  c.fillStyle=fabric(c,-55,-10,-55,10,'#ffd3bc','#e8878f','#974463')
+  c.strokeStyle=ink;c.lineWidth=2;c.fill();c.stroke()
+  paintPropMaterial(c,'nylon',-91,-11,69,22)
   line(c,'#ffd6ba',2,-85,0,-31,-5);line(c,'#bd5676',2,-86,0,-30,4)
   line(c,ink,6,-45,-8,-46,8)
   oval(c,-46,0,2,2,'#ffdd9c')
@@ -546,7 +565,10 @@ function shelter(c:C,t:number,id:string,front:boolean,k:number) {
     c.save();c.globalAlpha*=pulse(t,.565,.61,.87,.95)
     c.translate(p.x,p.y);c.rotate(-.23+.12*Math.sin(32*t))
     c.beginPath();c.roundRect(-22,-12,44,32,7)
-    c.fillStyle='#d8f4e7';c.strokeStyle='#467878';c.lineWidth=2;c.fill();c.stroke()
+    c.fillStyle=fabric(c,-12,-12,9,20,'#f4fff4','#c2e8d6','#76b1af')
+    c.strokeStyle='#467878';c.lineWidth=2;c.fill();c.stroke()
+    paintPropMaterial(c,'fleece',-22,-12,44,32)
+    line(c,'#67959182',1.8,13,-8,16,6)
     line(c,'#82c5b8',3,-19,11,19,11);line(c,'#82c5b8',1.5,-16,15,17,15)
     line(c,'#f7fffd',2,-14,-6,8,-6);c.restore()
   }

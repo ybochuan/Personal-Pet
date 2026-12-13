@@ -1,4 +1,6 @@
 /** Pure normalized-time effects for the 360×320 KuroCat stage. No clock or retained particles. */
+import {fabric,glaze} from './weather-material.ts'
+import {paintPropMaterial} from './cat25-prop-material.ts'
 import {drawNightAir} from './weather-fair-fx.ts'
 type Ctx = CanvasRenderingContext2D
 type Layer = 'back' | 'front'
@@ -170,15 +172,15 @@ function finish(c:Ctx,fill:string|CanvasGradient,edge?:string,width=1.5) {
   c.closePath(); c.fillStyle=fill; c.fill()
   if(edge){c.lineWidth=width;c.strokeStyle=edge;c.stroke()}
 }
-function shape(c:Ctx,points:number[],fill:string,edge?:string,width=1.5) {
+function shape(c:Ctx,points:number[],fill:string|CanvasGradient,edge?:string,width=1.5) {
   c.beginPath(); c.moveTo(points[0],points[1])
   for(let i=2;i<points.length;i+=2)c.lineTo(points[i],points[i+1])
   finish(c,fill,edge,width)
 }
-function oval(c:Ctx,x:number,y:number,rx:number,ry:number,fill:string) {
+function oval(c:Ctx,x:number,y:number,rx:number,ry:number,fill:string|CanvasGradient) {
   c.beginPath();c.ellipse(x,y,rx,ry,0,0,tau);finish(c,fill)
 }
-function rect(c:Ctx,x:number,y:number,w:number,h:number,r:number,fill:string,edge?:string) {
+function rect(c:Ctx,x:number,y:number,w:number,h:number,r:number,fill:string|CanvasGradient,edge?:string) {
   c.beginPath();c.roundRect(x,y,w,h,r);finish(c,fill,edge)
 }
 function fade(c:Ctx,t:number){
@@ -199,7 +201,9 @@ function flake(c:Ctx,x:number,y:number,r:number,angle:number,hero=false){
     }
   }
   c.lineWidth=hero?4.3:3.15;c.strokeStyle=hero?'#5b91b8':'#5795b9cf';c.stroke()
-  c.lineWidth=hero?2.3:1.35;c.strokeStyle='#fdffff';c.stroke()
+  c.lineWidth=hero?2.3:1.35
+  c.strokeStyle=hero?fabric(c,-r,-r,r,r,'#ffffff','#daffff','#88bfe8'):'#fdffff';c.stroke()
+  if(hero)oval(c,0,0,r*.23,r*.23,glaze(c,0,0,r*.23,'#fff','#c7f4ff','#5892ba'))
   c.restore()
 }
 function snowfall(c:Ctx,t:number,layer:Layer,density:number,wind=0) {
@@ -247,9 +251,10 @@ function snowFloor(c:Ctx) {
   c.bezierCurveTo(183,226,271,225,310,247)
   c.bezierCurveTo(316,264,230,267,197,265)
   c.bezierCurveTo(123,268,42,265,48,250)
-  finish(c,'#d5edfa','#8bb8d4')
-  oval(c,172,248,114,12,'#edf9ff')
-  oval(c,178,242,64,5,'#bdd9ed')
+  finish(c,fabric(c,176,231,176,266,'#e1f6ff','#f7fcff','#93bfde'),'#8bb8d4')
+  oval(c,172,248,114,12,fabric(c,171,236,172,260,'#c6e7fb','#f9ffff','#e3f4ff'))
+  paintPropMaterial(c,'powderSnow',58,236,228,24)
+  oval(c,178,242,64,5,'#91bbd488')
 }
 function printSteps(c:Ctx,t:number,shower:boolean,heavy:boolean){
   for(const [i,step] of steps.entries()){
@@ -322,6 +327,7 @@ function drift(c:Ctx,t:number){
   const grad=c.createLinearGradient(0,188,0,268)
   grad.addColorStop(0,'#f4fbff');grad.addColorStop(.68,'#e4f5ff');grad.addColorStop(1,'#aed3ec')
   finish(c,grad,'#86b5d6',1.9)
+  paintPropMaterial(c,'powderSnow',33,102,297,171)
   c.clip()
   path(c,[51,240,89,234,113,241],'#cee8f6',3)
   c.beginPath();c.moveTo(36,248);c.bezierCurveTo(117,278,180,232,294,251)
@@ -342,21 +348,24 @@ function drift(c:Ctx,t:number){
     c.restore()
   }
 }
-function grain(c:Ctx,x:number,y:number,r:number){
-  shape(c,[x-r,y-1,x-.2,y-r,x+r,y,x+.5,y+r,x-r,y+1],'#f6faff','#6899bc',.85)
-}
 function grains(c:Ctx,t:number,front:boolean){
+  const frost=fabric(c,52,41,206,211,'#e1f8ff','#faffff','#d7eeff')
+  function grain(x:number,y:number,r:number){
+    shape(c,[x-r,y-1,x-.2,y-r,x+r,y,x+.5,y+r,x-r,y+1],frost,'#6899bc',.85)
+    // A small lower facet reads even on a bright desktop.
+    if(r>1.8)shape(c,[x-r*.8,y,x+r*.65,y-.1,x+.5,y+r*.8],'#98bfde')
+  }
   if(!front){
     for(let i=0;i<19;i++){
       const u=(t*3.1+i*.387+i*i*.0759)%1
       c.save();fade(c,hold(u,0,.08,.87,1))
-      grain(c,53+(i*.613%1)*238+13*u,37+204*u,1.45+i%2*.6)
+      grain(53+(i*.613%1)*238+13*u,37+204*u,1.45+i%2*.6)
       c.restore()
     }
   }else if(t<.5){
     for(let i=0;i<3;i++) {
       const v=Math.min(1,t/(.34+i*.035))
-      grain(c,218-i*5+13*(1-v),139+i*1.5-97*(1-v*v),3-i*.45)
+      grain(218-i*5+13*(1-v),139+i*1.5-97*(1-v*v),3-i*.45)
     }
   }else{
     const u=(t-.5)/.22
@@ -365,7 +374,7 @@ function grains(c:Ctx,t:number,front:boolean){
     for(let i=0;i<11;i++){
       const angle=-1.18+i*.21, speed=55+(i%4)*12
       const r=(1-(1-u)**2)*speed
-      grain(c,216+Math.cos(angle)*r,138+Math.sin(angle)*r+38*u*u,1.55+i%3*.63)
+      grain(216+Math.cos(angle)*r,138+Math.sin(angle)*r+38*u*u,1.55+i%3*.63)
     }
     c.restore()
   }
@@ -384,9 +393,11 @@ function mittens(c:Ctx,t:number){
     c.lineTo(-9,-10);c.bezierCurveTo(-9,-25,9,-24,9,-10)
     c.lineTo(9,-7);c.bezierCurveTo(14,-14,19,-7,12,0)
     c.lineTo(8,4)
-    finish(c,side<0?'#ce5654':'#f27867','#873e48')
+    finish(c,glaze(c,-1,-10,14,'#ffb691',side<0?'#ce5654':'#f27867','#942f46'),'#873e48')
+    paintPropMaterial(c,'knit',-10,-23,29,28)
     path(c,[-6,-8,-3,-5,0,-8,3,-5,6,-8],'#fff3ce',1.8)
-    rect(c,-11,1,22,8,3,'#ffe8be','#9c5552')
+    rect(c,-11,1,22,8,3,fabric(c,-9,1,8,9,'#fff6d2','#ffe8be','#cb865d'),'#9c5552')
+    paintPropMaterial(c,'fleece',-11,1,22,8)
     for(let i=-6;i<9;i+=4)path(c,[i,3,i,7],'#dca579',1)
     c.restore()
   }
@@ -416,7 +427,8 @@ function thunderBack(c:Ctx,t:number,severe:boolean){
   c.bezierCurveTo(68,29,91,26,99,41)
   c.bezierCurveTo(113,35,124,44,124,53)
   c.bezierCurveTo(142,51,143,72,128,72)
-  finish(c,severe?'#78899f':'#93a8bd','#54657d')
+  finish(c,fabric(c,78,33,98,74,'#ccdae7',severe?'#78899f':'#93a8bd',severe?'#38435b':'#566782'),'#54657d')
+  paintPropMaterial(c,'cloud',46,29,96,45)
   c.beginPath();c.moveTo(71,47);c.quadraticCurveTo(82,32,94,45)
   c.strokeStyle='#bfccdc';c.lineWidth=2.2;c.stroke()
   const open=hold(s,.56,.99,peek+.98,peek+1.52)
@@ -424,7 +436,7 @@ function thunderBack(c:Ctx,t:number,severe:boolean){
   oval(c,193,252,102,9,'#44526440')
   c.beginPath();c.rect(90,140,201,113);c.clip()
   c.translate(0,111*(1-open))
-  shape(c,[101,166,122,142,263,142,285,166,262,205,120,205],'#86593a','#6b4b34')
+  shape(c,[101,166,122,142,263,142,285,166,262,205,120,205],fabric(c,165,143,165,186,'#b97e51','#7b492e','#553427'),'#6b4b34')
   c.restore()
 }
 function box(c:Ctx,t:number,severe:boolean){
@@ -439,7 +451,8 @@ function box(c:Ctx,t:number,severe:boolean){
   c.beginPath();c.rect(85,59,206,196);c.clip()
   c.translate(0,111*(1-open))
   // The hinged front flap travels past the face; its left corner yields first.
-  shape(c,[104,173,104,l,x-16,r,x-16,171],'#e5ae75',ink,1.9)
+  shape(c,[104,173,104,l,x-16,r,x-16,171],fabric(c,165,r,162,174,'#fcdb9f','#dea369','#ad7042'),ink,1.9)
+  if(up>.12)paintPropMaterial(c,'paper',104,r,x-120,174-r)
   shape(c,[x-16,r,x+2,r+13,x+2,178,x-16,173],'#b98050',ink,1.8)
   path(c,[106,l+3,x-18,r+3],'#ffdca1',2.6)
   if(up>.08){
@@ -449,9 +462,12 @@ function box(c:Ctx,t:number,severe:boolean){
     c.restore()
   }
   // Main box, tape, corrugation and stamped handling arrows.
-  shape(c,[103,166,x-16,166,x-16,253,103,253],'#d69b62',ink,2)
-  shape(c,[x-16,166,x+3,157,x+3,243,x-16,253],'#b8804e',ink,2)
-  shape(c,[104,165,89,185,x-27,185,x-15,165],'#f0bf89',ink,1.8)
+  shape(c,[103,166,x-16,166,x-16,253,103,253],fabric(c,104,178,x-20,248,'#f3be83','#dda261','#b37947'),ink,2)
+  paintPropMaterial(c,'paper',103,166,x-119,87)
+  shape(c,[x-16,166,x+3,157,x+3,243,x-16,253],fabric(c,x-16,165,x+13,241,'#be824c','#aa6939','#854d33'),ink,2)
+  shape(c,[104,181,x-19,181,x-23,189,104,194],'#723e2452')
+  shape(c,[104,165,89,185,x-27,185,x-15,165],fabric(c,140,165,143,185,'#ffe2a8','#f0bf89','#cc8a55'),ink,1.8)
+  paintPropMaterial(c,'paper',89,165,x-103,20)
   path(c,[93,183,x-29,183],'#ffdaa6',1.8)
   shape(c,[161,166,184,166,172,184,149,184],'#ffde9b')
   shape(c,[161,186,184,186,184,214,179,211,175,216,168,212,161,216],'#e9b97c')
@@ -492,7 +508,7 @@ function ice(c:Ctx,u:number,x:number,heavy:boolean){
 }
 function windowScene(c:Ctx,t:number,heavy:boolean,night:boolean){
   const frame='#506b80'
-  rect(c,31,47,126,188,10,'#bad8ed',frame)
+  rect(c,31,47,126,188,10,fabric(c,31,47,156,229,'#eff9ff','#a9cada','#6e9ab6'),frame)
   c.save()
   c.beginPath();c.roundRect(37,53,114,173,6);c.clip()
   const sky=c.createLinearGradient(0,50,0,224)
@@ -503,7 +519,9 @@ function windowScene(c:Ctx,t:number,heavy:boolean,night:boolean){
   if(heavy)for(const [time,x] of [[.18,107],[.32,47],[.49,120],[.71,51],[.89,113]])ice(c,t-time,x,heavy)
   // Only the exterior receives precipitation. The lens lies behind both sash and cat.
   const x=pane(t)
-  c.fillStyle='#f0ffff15';c.fillRect(x,54,62,170)
+  c.beginPath();c.rect(x,54,62,170)
+  c.fillStyle=fabric(c,x,54,x+62,224,'#f0ffff24','#b0dcef0a','#59738f3a');c.fill()
+  paintPropMaterial(c,'rainGlass',x,54,62,170)
   path(c,[x+9,115,x+39,63],'#f0fcff73',3.4)
   path(c,[x+12,129,x+34,91],'#f0fcff73',1.9)
   path(c,[45,148,89,73],'#ebfaff40',4)
@@ -514,7 +532,8 @@ function windowScene(c:Ctx,t:number,heavy:boolean,night:boolean){
   rect(c,x-6,174,12,21,4,'#c88451','#7c512e')
   path(c,[x-2,177,x-2,188],'#f6dab2',2)
   rect(c,26,224,137,13,4,'#9b6850','#634332')
-  rect(c,25,223,139,7,3,'#ecc598','#755138')
+  rect(c,25,223,139,7,3,fabric(c,25,223,25,230,'#ffe3ab','#ecc598','#c98550'),'#755138')
+  paintPropMaterial(c,'walnut',25,223,139,7)
   path(c,[34,225,143,225],'#ffedcd',1.3)
 }
 

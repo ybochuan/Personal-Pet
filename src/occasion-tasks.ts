@@ -1,3 +1,4 @@
+import { relieve, type Relief } from './occasion-materials.ts'
 // Storyboard samples only. The owner of the task decides which event really happened.
 // No title, deadline, count, provider, clock or callback crosses this boundary.
 type Point={x:number;y:number}
@@ -15,15 +16,15 @@ const tau=Math.PI*2
 const pt=(x:number,y:number)=>({x,y})
 const left=pt(164,235),right=pt(204,235)
 function mix(a:Point,b:Point,k:number){return pt(a.x+(b.x-a.x)*k,a.y+(b.y-a.y)*k)}
-function shape(c:Ctx,color:string,border=true){
- c.fillStyle=color;c.fill()
+function shape(c:Ctx,color:string,border=true,surface?:Relief){
+ c.fillStyle=color;c.fill();if(surface)relieve(c,color,surface)
  if(border){c.strokeStyle=ink;c.lineWidth=2.2;c.stroke()}
 }
-function box(c:Ctx,x:number,y:number,w:number,h:number,r:number,color:string,border=true){
- c.beginPath();c.roundRect(x,y,w,h,r);shape(c,color,border)
+function box(c:Ctx,x:number,y:number,w:number,h:number,r:number,color:string,border=true,material:Relief[4]='paper'){
+ c.beginPath();c.roundRect(x,y,w,h,r);shape(c,color,border,[x,y,w,h,material])
 }
-function dot(c:Ctx,x:number,y:number,r:number,color:string,border=false){
- c.beginPath();c.arc(x,y,r,0,tau);shape(c,color,border)
+function dot(c:Ctx,x:number,y:number,r:number,color:string,border=false,material:Relief[4]='round'){
+ c.beginPath();c.arc(x,y,r,0,tau);shape(c,color,border,[x-r,y-r,2*r,2*r,material])
 }
 function line(c:Ctx,x:number,y:number,X:number,Y:number,color=ink,w=2.8){
  c.beginPath();c.moveTo(x,y);c.lineTo(X,Y);c.lineWidth=w;c.strokeStyle=color;c.stroke()
@@ -31,6 +32,8 @@ function line(c:Ctx,x:number,y:number,X:number,Y:number,color=ink,w=2.8){
 function sheet(c:Ctx,x:number,y:number,tab:string,ruled=true){
  box(c,x-39,y-23,80,51,7,'#44375a32',false)
  box(c,x-40,y-26,80,51,7,cream)
+ line(c,x-33,y+21,x+32,y+21,'#a375513e',1.35)
+ line(c,x-33,y+22.5,x+32,y+22.5,'#fff8e4cc',1.2)
  box(c,x-30,y-20,19,6,3,tab,false)
  if(ruled){
   line(c,x-28,y-3,x+22,y-3,'#7285a1',3.5)
@@ -47,6 +50,7 @@ function pencil(c:Ctx,nib:Point,alpha:number){
  line(c,0,0,30,-45,ink,9)
  line(c,2,-3,30,-45,'#ffe1ab',5)
  line(c,6,-9,29,-44,brass,5)
+ line(c,5,-10,27,-43,'#fff4c6cb',1.5)
  line(c,26,-39,24,-36,cream,5)
  dot(c,30,-45,2.7,rust)
  c.restore()
@@ -68,7 +72,7 @@ function exposeGrip(c:Ctx,paw:Point){
  c.clip('evenodd')
 }
 function dial(c:Ctx,x:number,y:number,a:number,r:number){
- dot(c,x,y,r,brass,true);dot(c,x,y,r-4,cream)
+ dot(c,x,y,r,brass,true,'gold');dot(c,x,y,r-4,cream)
  for(let i=0;i<4;i++)dot(c,x+(r-7)*Math.cos(i*tau/4),y+(r-7)*Math.sin(i*tau/4),1.4,ink)
  line(c,x,y,x-5,y+4,ink,3.5)
  line(c,x,y,x+(r-7)*Math.sin(a),y-(r-7)*Math.cos(a),rust,3)
@@ -87,7 +91,7 @@ function wristwatch(c:Ctx,paw:Point,advance:number){
  const x=paw.x,y=paw.y+9,a=-1.16+.82*advance
  box(c,x-10,y-32,20,64,6,'#527da6')
  box(c,x-26,y-4,7,9,3,brass)
- dot(c,x,y,23,blue,true);dot(c,x,y,19,cream,true)
+ dot(c,x,y,23,blue,true,'ceramic');dot(c,x,y,19,cream,true)
  for(let i=0;i<12;i++)dot(c,x+15*Math.sin(i*tau/12),y-15*Math.cos(i*tau/12),i%3?.95:1.7,ink)
  // The remaining sector narrows, but never reaches twelve or starts the bell.
  arc(c,x,y,15,a-Math.PI/2,-Math.PI/2,brass,4)
@@ -102,9 +106,9 @@ function bell(c:Ctx,swing:number,clapper:number,ring:number){
  c.save();c.translate(0,20);c.rotate(clapper)
  line(c,0,0,0,21);dot(c,0,22,6,rust,true);c.restore()
  c.beginPath();c.moveTo(-23,35);c.bezierCurveTo(-11,23,-25,5,0,5)
- c.bezierCurveTo(25,5,11,23,23,35);c.closePath();shape(c,brass)
+ c.bezierCurveTo(25,5,11,23,23,35);c.closePath();shape(c,brass,true,[-23,5,46,30,'gold'])
  line(c,-9,14,-11,23,cream,4)
- box(c,-25,31,50,8,4,'#ffdb89')
+ box(c,-25,31,50,8,4,'#ffdb89',true,'gold')
  c.restore()
  if(!ring)return
  c.save();c.globalAlpha*=ring
@@ -138,7 +142,7 @@ export function taskFrame(id:string,elapsedMs:number,phase:'day'|'7d'|'3d'|'1d',
    r=mix(pt(nib.x+13,nib.y-20),pt(205,234+11*press),step(1510,1690))
    gaze=(nib.x-184)/62;nod=6*press
    front=c=>{
-    box(c,131,216,98,68,9,'#cca98c')
+    box(c,131,216,98,68,9,'#cca98c',true,'wood')
     sheet(c,x,y,brass,false)
     box(c,170,213,28,10,4,aqua)
     if(first)line(c,153,247,153+34*first,247,'#50658a',3.4)
@@ -282,7 +286,7 @@ export function taskFrame(id:string,elapsedMs:number,phase:'day'|'7d'|'3d'|'1d',
     if(fold)box(c,-39,24-12*fold,78,12*fold,4,'#d9e8de')
     c.restore()
     box(c,126,290-4*bounce,108,19+4*bounce,6,'#91d6c2')
-    box(c,167,295-4*bounce,26,9,3,'#ffda89')
+    box(c,167,295-4*bounce,26,9,3,'#ffda89',true,'gold')
     pencil(c,nib,beat(130,300,980,1130))
     if(relief){
      c.save();c.globalAlpha*=relief

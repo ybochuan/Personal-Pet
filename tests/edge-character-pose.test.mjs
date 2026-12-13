@@ -70,3 +70,47 @@ test('screen-edge contact grows from a narrow shoulder into a supported peek, th
  assert.deepEqual(dockReveal(park(6700)),home)
  assert.deepEqual(dockReveal(pose('parked',4800,'right')),lean)
 })
+
+test('two paws hook the outside screen edge before and while the head peeks',()=>{
+ const first=peek(245),both=peek(650),gone=peek(2400)
+ assert.ok(first.gripHigh>first.gripLow)
+ assert.ok(both.gripHigh>.98&&both.gripLow>.98)
+ assert.ok(both.headTilt>.22)
+ assert.equal(gone.gripHigh,0);assert.equal(gone.gripLow,0)
+ assert.equal(pose('peek',650,'right').gripHigh,both.gripHigh)
+})
+
+test('side and top use curled toe tips, not a second arm; transforms are balanced at every support',async()=>{
+ const {drawWindowTopGrip,drawDockGrip}=await import('../src/edge-character-pose.ts')
+ const {windowEdgeFrame}=await import('../src/window-edge-acting.ts')
+ const moves=[],scales=[]
+ let saved=0,drawn=0
+ const ctx=new Proxy({
+  canvas:{width:540,height:480},save:()=>saved++,restore:()=>saved--,
+  translate:(x,y)=>moves.push([x,y]), scale:(x,y)=>scales.push([x,y]),
+  createRadialGradient:()=>({addColorStop(){}}),fill:()=>drawn++
+ },{get:(obj,k)=>obj[k]??(()=>{})})
+ for(const side of ['left','right']){
+  moves.length=scales.length=drawn=0
+  drawDockGrip(ctx,pose('peek',740,side),side)
+  assert.equal(saved,0)
+  assert.deepEqual(moves[0],[side==='left'?182:186,0])
+  assert.deepEqual(scales[0],[side==='left'?1:-1,1])
+  assert.deepEqual(moves.slice(1),[[3,90],[3,165]])
+  assert.ok(drawn>=2)
+  moves.length=0
+  drawDockGrip(ctx,{gripHigh:.3,gripLow:0},side)
+  assert.ok(moves[1][0]<0,'the approaching paw must still be mostly behind the rim')
+  moves.length=0
+  drawDockGrip(ctx,pose('peek',740,side),side,undefined,.3)
+  assert.equal(moves.length,0)
+  drawWindowTopGrip(ctx,windowEdgeFrame({kind:'notice',side},210))
+  assert.equal(moves.length,0)
+  for(const y of [225,248,272])for(const t of [650,1400,2200]){
+   moves.length=0
+   drawWindowTopGrip(ctx,windowEdgeFrame({kind:'top',side,contact:{u:.5,v:y/320}},t))
+   assert.deepEqual(moves,[[158,y],[202,y]])
+   assert.equal(saved,0)
+  }
+ }
+})

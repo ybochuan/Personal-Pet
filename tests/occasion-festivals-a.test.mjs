@@ -19,9 +19,10 @@ function record(frame){
     if(key==='save')stack.push({...obj})
     if(key==='restore'){assert.ok(stack.length);Object.assign(obj,stack.pop())}
     calls.push([key,...args])
+    if(key==='createLinearGradient')return {addColorStop:(...pair)=>calls.push(['stop',...pair])}
    }
   },
-  set(obj,k,v){calls.push([k,v]);obj[k]=v;return true}
+  set(obj,k,v){calls.push([k,v?.addColorStop?'gradient':v]);obj[k]=v;return true}
  })
  for(const layer of ['behind','front']){
   frame.paint(ctx,layer)

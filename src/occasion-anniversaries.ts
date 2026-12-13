@@ -1,3 +1,4 @@
+import { polygonRelief, relieve, type Relief } from './occasion-materials.ts'
 type Phase='day'|'7d'|'3d'|'1d'
 type Point={x:number;y:number}
 type Ctx=CanvasRenderingContext2D
@@ -12,21 +13,21 @@ function ease(t:number,start:number,end:number){
  const u=Math.max(0,Math.min(1,(t-start)/(end-start)))
  return u*u*(3-2*u)
 }
-function finish(c:Ctx,fill:string,stroke:string){
- if(fill){c.fillStyle=fill;c.fill()}
+function finish(c:Ctx,fill:string,stroke:string,surface?:Relief){
+ if(fill){c.fillStyle=fill;c.fill();if(surface)relieve(c,fill,surface)}
  if(stroke){c.strokeStyle=stroke;c.stroke()}
 }
-function oval(c:Ctx,x:number,y:number,rx:number,ry:number,color:string,edge='',angle=0){
- c.beginPath();c.ellipse(x,y,rx,ry,angle,0,Math.PI*2);finish(c,color,edge)
+function oval(c:Ctx,x:number,y:number,rx:number,ry:number,color:string,edge='',angle=0,material:Relief[4]='round'){
+ c.beginPath();c.ellipse(x,y,rx,ry,angle,0,Math.PI*2);finish(c,color,edge,[x-rx,y-ry,2*rx,2*ry,material])
 }
-function box(c:Ctx,x:number,y:number,w:number,h:number,r:number,color:string,edge=ink){
- c.beginPath();c.roundRect(x,y,w,h,r);finish(c,color,edge)
+function box(c:Ctx,x:number,y:number,w:number,h:number,r:number,color:string,edge=ink,material:Relief[4]='paper'){
+ c.beginPath();c.roundRect(x,y,w,h,r);finish(c,color,edge,[x,y,w,h,material])
 }
 function shape(c:Ctx,color:string,xy:number[],edge=ink){
  c.beginPath();c.moveTo(xy[0],xy[1])
  for(let i=2;i<xy.length;i+=2)c.lineTo(xy[i],xy[i+1])
  if(color)c.closePath()
- finish(c,color,edge)
+ finish(c,color,edge,color?polygonRelief(xy):undefined)
 }
 function light(c:Ctx,x:number,y:number,r:number){
  const g=c.createRadialGradient(x,y,0,x,y,r)
@@ -107,19 +108,21 @@ function birthday(t:number,tap?:number):Scene{
   }
   c.translate(184,y)
   oval(c,0,37,59,11,'#8dbeb7',ink)
-  oval(c,0,33,59,10,'#dff6ed',ink)
-  box(c,-40,0,80,34,9,'#e7a469')
+  oval(c,0,33,59,10,'#dff6ed',ink,0,'ceramic')
+  oval(c,2,32,44,6,'#59392a54')
+  box(c,-40,0,80,34,9,'#e7a469',ink,'crust')
   box(c,-39,17,78,8,3,'#ffd6be','')
   c.beginPath();c.moveTo(-40,1)
   c.bezierCurveTo(-40,-12,40,-12,40,1)
   for(const x of [40,24,8,-8,-24])c.bezierCurveTo(x,18,x-13,18,x-16,6)
-  c.closePath();finish(c,cream,ink)
+  c.closePath();finish(c,cream,ink,[-40,-8,80,24,'round'])
+  oval(c,0,-4,30,3,'#fffefa98')
   for(const x of [-25,25]){
    oval(c,x,-5,7,8,berry,ink);oval(c,x-2,-8,2,2,paper)
    oval(c,x+4,-13,5,2.5,teal,ink,-.4)
   }
   c.save();c.rotate(angle)
-  box(c,-5,-23,10,24,3,'#99d4cd')
+  box(c,-5,-23,10,24,3,'#99d4cd',ink,'wax')
   for(const d of [-15,-7])shape(c,'',[-3,d,3,d-4],paper)
   shape(c,'',[0,-23,0,-27])
   if(out<1){
@@ -149,7 +152,7 @@ function album(t:number):Scene{
   eyeGazeX:.62*(1-2*peel)+.62*pair,headYaw:.23*(1-2*peel)+.23*pair,
   headTilt:.18*inspect,headOffsetY:5*inspect,blinkProgress:ease(t,5100,5280)-ease(t,5390,5610)
  },c=>{
-  box(c,116,232,136,48,8,'#a66959')
+  box(c,116,232,136,48,8,'#a66959',ink,'velvet')
   for(const x of [121,184])box(c,x,226,63,48,5,cream)
   shape(c,brass,[169,273,178,273,178,289,173,285,169,289])
   ticket(c,142+23*pair,249,'#88c4bc');ticket(c,226-23*pair,249,'#ee9880')
@@ -216,7 +219,7 @@ function crate(t:number):Scene{
   // A worn yarn toy on the lip; it rolls only after cheek contact.
   const x=236+6*nuzzle,y=rim-12
   shape(c,'',[x,y,x+11,y+19,x+1,y+31,x+15,y+36],'#9c504c')
-  oval(c,x,y,12,12,berry,ink)
+  oval(c,x,y,12,12,berry,ink,0,'cotton')
   for(const dy of [-5,1,6])shape(c,'',[x-7,y+dy+2,x+6,y+dy-3],'#ffc5a4')
  },c=>box(c,114,rim-15,140,62,10,'#ad7249'))
 }
@@ -264,14 +267,14 @@ function lantern(c:Ctx,x:number,y:number,lit:boolean){
  c.save();c.translate(x,y)
  if(lit)light(c,0,-26,54)
  oval(c,0,-46,11,12,'','#85654a')
- box(c,-16,-46,32,42,10,lit?'#ffe6aa':'#d5e1d8','#735940')
+ box(c,-16,-46,32,42,10,lit?'#ffe6aa':'#d5e1d8','#735940','glass')
  if(lit){
   oval(c,0,-22,10,16,'#ffd478')
   oval(c,0,-21,6,12,cream)
  }
  for(const side of [-1,1])shape(c,'',[side*13,-40,side*13,-6],'#92734e')
- box(c,-19,-48,38,7,3,'#bd925e')
- box(c,-20,-7,40,8,3,'#bc8c56')
+ box(c,-19,-48,38,7,3,'#bd925e',ink,'gold')
+ box(c,-20,-7,40,8,3,'#bc8c56',ink,'gold')
  c.restore()
 }
 function memorial(t:number,tap?:number):Scene{
@@ -391,7 +394,7 @@ function preparation(kind:Kind,phase:Exclude<Phase,'day'>,t:number):Scene{
    const half=found?23:28+24*work
    return stage(pt(184-half,229),pt(184+half,229-6*raise),face,c=>{
     const y=233-(found?7:3)*raise
-    box(c,180-half,y,8+2*half,30,6,'#87bbb4')
+    box(c,180-half,y,8+2*half,30,6,'#87bbb4',ink,'cotton')
     for(const d of [-.7,-.35,0,.35,.7])shape(c,'',[184+d*half,y+2,184+d*half,y+29],cream)
     shape(c,'',[180-half,y+17,188+half,y+17],'#498780')
     if(found)oval(c,229,247,14,14,berry,ink)

@@ -27,7 +27,7 @@ function render(f){
   const ops=[]
   let depth=0
   const ctx = new Proxy({},{
-    set(o,k,v){ops.push([k,v]);o[k]=v;return true},
+    set(o,k,v){ops.push([k,v?.addColorStop?'gradient':v]);o[k]=v;return true},
     get(o,k){
       if(k in o) return o[k]
       return (...a)=>{
@@ -36,6 +36,7 @@ function render(f){
         assert.ok(a.every(x=>typeof x!=='number'||Number.isFinite(x)),String(k))
         assert.ok(!['drawImage','fillText','strokeText','clearRect'].includes(k))
         ops.push([k,...a])
+    if(k==='createLinearGradient')return {addColorStop:(...pair)=>ops.push(['stop',...pair])}
       }
     }
   })

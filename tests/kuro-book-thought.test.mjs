@@ -10,7 +10,7 @@ function pose(id,t){
 }
 function marks(id,t){
  const calls=[]
- const c=new Proxy({canvas:{width:360,height:320},globalAlpha:1},{
+ const c=new Proxy({canvas:{width:360,height:320},globalAlpha:1,createLinearGradient(){return {addColorStop(){}}}},{
   get:(obj,k)=>obj[k]??((...args)=>calls.push([k,...args]))
  })
  ;(id==='thinking'?drawDemoEvent:drawSceneProps)(c,id,t)

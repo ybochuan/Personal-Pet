@@ -1,3 +1,4 @@
+import {paintPropMaterial} from './cat25-prop-material.ts'
 import type {foregroundScene} from './foreground-scene'
 
 type Category=NonNullable<ReturnType<typeof foregroundScene>>['id']
@@ -49,7 +50,7 @@ function restingPose(){
   blinkProgress:0,pupilScale:1,earFold:0,earTwitch:0,tailFlickX:0,tailFlickY:0,lieIntensity:0,sleepiness:0,
   leftPaw:{x:164,y:235},rightPaw:{x:204,y:235},leftPawActive:false,rightPawActive:false}
 }
-export type WindowFrame={cat:ReturnType<typeof restingPose>;prop:Badge|null;stage:string;weight:number;rigOffsetY?:number}
+export type WindowFrame={cat:ReturnType<typeof restingPose>&{windowTop?:{x:number;y:number}};prop:Badge|null;stage:string;weight:number;rigOffsetY?:number}
 
 /** Sample by elapsed milliseconds. No scene timer, desk resizing or mutation of the physics state. */
 export function windowFrame(event:WindowCue,elapsedMs:number,reduced=false):WindowFrame|null{
@@ -182,7 +183,15 @@ export function drawWindowProp(c:CanvasRenderingContext2D,{prop,stage}:WindowFra
   const line=(x:number,y:number,x2:number,y2:number)=>{
    c.beginPath();c.moveTo(x,y);c.lineTo(x2,y2);c.stroke()
   }
-  box(-27,-21,54,42,9,'#f8fbff');c.stroke()
+  const rim=c.createLinearGradient?.(-22,-21,15,21)
+  if(typeof rim?.addColorStop==='function'){
+   c.save()
+   c.shadowColor='rgba(22,32,40,.24)';c.shadowBlur=3*c.canvas.height/320;c.shadowOffsetY=2*c.canvas.height/320
+   rim.addColorStop(0,'#ffffff');rim.addColorStop(.45,'#f7fafb');rim.addColorStop(1,'#c4d4df')
+   c.beginPath();c.roundRect(-27,-21,54,42,9);c.fillStyle=rim;c.fill();c.restore()
+   paintPropMaterial(c,kind==='office-word'||kind==='explorer'||kind==='messenger'?'paper':'glass',-27,-21,54,42)
+  }else box(-27,-21,54,42,9,'#f8fbff')
+  c.stroke()
   switch(kind){
    case 'site-changed':{
     // A tab slides across the header and draws a new page into view.

@@ -3,6 +3,7 @@ import {invoke} from '@tauri-apps/api/core'
 import {clampEdgeDrag,dockIntent,dockLayout,dockOnDrop,edgeBox,flickLanding,readDock,type EdgeDock,type EdgeMonitor} from './edge-dock'
 import {FLICK_MS,LAND_MS,releaseFlick,type GrabSample,type PetGrab} from './pet-grab'
 import {canDrag,clampPreview,dragTarget,petScale,savedPosition,type Point} from './companion-layout'
+import {idleRoamFrame,planIdleRoam,type IdleRoamFrame} from './idle-roam'
 
 /** Only the compact WebView owns native geometry. A separate settings preview never writes it. */
 export function usePetLayout(native:boolean, panel:boolean, target:Ref<HTMLButtonElement|undefined>, error:Ref<string>){
@@ -13,10 +14,13 @@ export function usePetLayout(native:boolean, panel:boolean, target:Ref<HTMLButto
   const dock=ref<EdgeDock|null>(null),dockShift=ref(0)
   const dockExit=ref<{progress:number;side:EdgeDock['side']}>()
   let exitFrame=0
+  const idleRoam=ref<IdleRoamFrame>()
+  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)')
+  let roamFrame=0, roamDirection:1|-1=1
   let at:Point|null=null,freeAt:Point|null=null,dpi=1,busy=false,disposed=false
   const grab=ref<PetGrab>();let flightFrame=0,landTimer=0
   let monitors:EdgeMonitor[]=[], monitorVersion=0, monitorTimer=0
-  type Placement={point:Point|null;save:boolean;dropFrom?:Point}
+  type Placement={point:Point|null;save:boolean;dropFrom?:Point;roam?:boolean}
   let pending:Placement|undefined
   let anchor:{id:number;x:number;y:number;start:Point;dpi:number;last?:Point;points:GrabSample[];onCat:boolean}|undefined
   let preventTap=false
@@ -40,6 +44,40 @@ export function usePetLayout(native:boolean, panel:boolean, target:Ref<HTMLButto
   }
   function rememberFree(point:Point){
     freeAt=point;write(positionKey,point)
+  }
+  function stopIdleRoam(){
+    if(!idleRoam.value)return
+    if(roamFrame)window.cancelAnimationFrame(roamFrame)
+    roamFrame=0;idleRoam.value=undefined
+    if(pending?.roam)pending=undefined
+    if(at&&!disposed)rememberFree(at)
+  }
+  function playIdleRoam(allowed:()=>boolean){
+    if(!compact||disposed||!at||anchor||busy||grab.value||dock.value||idleRoam.value||reduced.matches||!allowed())return false
+    const route=planIdleRoam(at,monitors,scale.value,dpi,roamDirection)
+    if(!route)return false
+    const plan=route
+    roamDirection=plan.direction===1?-1:1
+    const start=performance.now()
+    let sent=at[0], lastMove=-Infinity
+    idleRoam.value=idleRoamFrame(plan,0)
+    function step(now:number){
+      roamFrame=0
+      if(!idleRoam.value)return
+      if(disposed||anchor||grab.value||dock.value||reduced.matches||!allowed()){stopIdleRoam();return}
+      const frame=idleRoamFrame(plan,now-start)
+      if(frame.at[0]!==sent&&(now-lastMove>=40||frame.stage==='look'||frame.stage==='done')){
+        sent=frame.at[0];lastMove=now;void place(frame.at,false,undefined,true)
+      }
+      if(frame.stage==='done'){
+        // On a slow native dispatcher, save only after the final request was confirmed.
+        if(!busy){stopIdleRoam();return}
+      }
+      idleRoam.value=frame
+      roamFrame=window.requestAnimationFrame(step)
+    }
+    roamFrame=window.requestAnimationFrame(step)
+    return true
   }
   function clearDock(){
     if(exitFrame)window.cancelAnimationFrame(exitFrame)
@@ -107,9 +145,9 @@ export function usePetLayout(native:boolean, panel:boolean, target:Ref<HTMLButto
   function leaveDock(){if(dockExit.value)return;dock.value=dockIntent(dock.value,'leave');fitDock(false)}
   // Serialize moves. Docking is decided from the final native rectangle,
   // never from a requested point, an intermediate drag, or a cancelled release.
-  async function place(point:Point|null,save=true,dropFrom?:Point) {
+  async function place(point:Point|null,save=true,dropFrom?:Point,roam=false) {
     if(!compact)return
-    pending={point,save,dropFrom}
+    pending={point,save,dropFrom,roam}
     if(busy)return
     busy=true
     try{
@@ -123,9 +161,10 @@ export function usePetLayout(native:boolean, panel:boolean, target:Ref<HTMLButto
           if(result){
             rememberFree(job.dropFrom);dock.value=result;write(key,result);fitDock(true);scheduleTopologyCheck()
           }else rememberFree(at)
-        }else if(job.save&&!pending)rememberFree(at)
+        }else if((job.save||job.roam&&!idleRoam.value)&&!pending)rememberFree(at)
       }
     }catch{
+      stopIdleRoam()
       if(dock.value)clearDock()
       error.value='位置暂未恢复，可在菜单选择「回到屏幕中央」。'
     }
@@ -170,6 +209,7 @@ export function usePetLayout(native:boolean, panel:boolean, target:Ref<HTMLButto
     flightFrame=window.requestAnimationFrame(advance)
   }
   function resetPosition(){
+    stopIdleRoam()
     cancelGrab()
     menu.value=false
     if(compact){clearDock();void place(null);return}
@@ -177,7 +217,7 @@ export function usePetLayout(native:boolean, panel:boolean, target:Ref<HTMLButto
   }
   function begin(e:PointerEvent){
     if(e.button!==0||!e.isPrimary||anchor||dock.value||native&&panel)return
-    cancelGrab();menu.value=false;preventTap=false
+    stopIdleRoam();cancelGrab();menu.value=false;preventTap=false
     const start=compact?at:offset.value
     if(!start)return
     anchor={id:e.pointerId,x:e.screenX,y:e.screenY,start,dpi:compact?dpi:1,points:[],onCat:e.currentTarget===target.value}
@@ -232,6 +272,7 @@ export function usePetLayout(native:boolean, panel:boolean, target:Ref<HTMLButto
     return skip
   }
   watch(scale,n=>{
+    stopIdleRoam()
     if(dockExit.value)finishDockExit()
     write('lancompanion-size',n)
     if(compact){
@@ -251,8 +292,8 @@ export function usePetLayout(native:boolean, panel:boolean, target:Ref<HTMLButto
   })
   watch(target,()=>void nextTick(contain))
   onUnmounted(()=>{
-    disposed=true;cancelGrab();window.clearTimeout(monitorTimer);if(exitFrame)window.cancelAnimationFrame(exitFrame)
+    stopIdleRoam();disposed=true;cancelGrab();window.clearTimeout(monitorTimer);if(exitFrame)window.cancelAnimationFrame(exitFrame)
     window.removeEventListener('resize',contain);window.removeEventListener('resize',refreshMonitors)
   })
-  return {scale,offset,dragging,grab,cancelGrab,menu,begin,travel,end,resetPosition,ignoreClick,dock,dockShift,peekDock,leaveDock,recallDock,walkOutDock,dockExit,finishDockExit}
+  return {scale,offset,dragging,grab,cancelGrab,menu,begin,travel,end,resetPosition,ignoreClick,dock,dockShift,peekDock,leaveDock,recallDock,walkOutDock,dockExit,finishDockExit,idleRoam,playIdleRoam,stopIdleRoam}
 }

@@ -78,6 +78,7 @@ export function appPortalFrame(seconds:number,reduced=false){
 
 type PortalFrame=NonNullable<ReturnType<typeof appPortalFrame>>
 type Context=CanvasRenderingContext2D
+type PaintGlass=(c:Context,material:'glass',x:number,y:number,w:number,h:number)=>void
 function opening(c:Context,{opening:width,t}:PortalFrame){
  if(width<.02)return
  c.save()
@@ -96,7 +97,16 @@ function opening(c:Context,{opening:width,t}:PortalFrame){
  c.lineWidth=1.3
  ellipse(0,0,39,9);c.strokeStyle='#a78ffc';c.setLineDash([12,18,9,40]);c.lineDashOffset=t*26;c.stroke()
  c.setLineDash([])
- ellipse(0,0,45,13);c.strokeStyle='#7566ac';c.stroke();c.fillStyle='#070911';c.fill()
+ // The entire effect sits behind the cat. Paint the moving glints first,
+ // then the deep well, its elliptical lip and the softer outer bloom.
+ const well=c.createLinearGradient(0,-12,0,11)
+ well.addColorStop(0,'#7363b5');well.addColorStop(.28,'#211e4b')
+ well.addColorStop(.68,'#0c0c20');well.addColorStop(1,'#37265a')
+ ellipse(0,0,42.5,10.7);c.fillStyle=well;c.fill()
+ const rim=c.createLinearGradient(-12,-13,8,13)
+ rim.addColorStop(0,'#7362ae');rim.addColorStop(.4,'#ac92e5')
+ rim.addColorStop(.74,'#f4e4ff');rim.addColorStop(1,'#9784db')
+ ellipse(0,0,45,13);c.strokeStyle='#7566ac';c.stroke();c.fillStyle=rim;c.fill()
  // Compress the gradient, not just its path, for a feathered elliptical halo.
  c.scale(1,.35)
  const glow=c.createRadialGradient(0,0,1,0,0,62)
@@ -106,9 +116,18 @@ function opening(c:Context,{opening:width,t}:PortalFrame){
  c.restore()
 }
 
-function prop(c:Context,image:CanvasImageSource|null){
- c.beginPath();c.roundRect(-31,-31,62,62,14);c.fillStyle='#f7f6ff';c.fill()
- c.lineWidth=1.6;c.strokeStyle='#b2a5da';c.stroke()
+function prop(c:Context,image:CanvasImageSource|null,paintMaterial?:PaintGlass){
+ // Keep the front and lower bevel inside the original 62-unit grip target.
+ const edge=c.createLinearGradient(-22,-31,24,31)
+ edge.addColorStop(0,'#fffbf6');edge.addColorStop(.44,'#dddcfa')
+ edge.addColorStop(.75,'#9892c3');edge.addColorStop(1,'#66598d')
+ c.beginPath();c.roundRect(-31,-31,62,62,14);c.fillStyle=edge;c.fill()
+ c.lineWidth=1.6;c.strokeStyle='#8c81b3';c.stroke()
+ const face=c.createLinearGradient(-20,-31,14,26)
+ face.addColorStop(0,'#ffffff');face.addColorStop(.55,'#f4f2fc');face.addColorStop(1,'#d3cfe9')
+ c.beginPath();c.roundRect(-29.5,-30,59,57.5,12.75);c.fillStyle=face;c.fill()
+ c.lineWidth=1;c.strokeStyle='#fffdff';c.stroke()
+ paintMaterial?.(c,'glass',-29.5,-30,59,57.5)
  if(image){
   try{c.drawImage(image,-26,-26,52,52);return}
   catch{ /* A disposed image uses the same fallback as absent pixels. */ }
@@ -119,7 +138,7 @@ function prop(c:Context,image:CanvasImageSource|null){
 }
 
 /** Paint after the existing KuroCat renderer. No frame loop, event listeners or metadata. */
-export function drawAppPortal(c:Context,frame:PortalFrame,image:CanvasImageSource|null){
+export function drawAppPortal(c:Context,frame:PortalFrame,image:CanvasImageSource|null,paintMaterial?:PaintGlass){
  c.save()
  try{
   c.setTransform(c.canvas.width/360,0,0,c.canvas.height/320,0,0)
@@ -128,7 +147,7 @@ export function drawAppPortal(c:Context,frame:PortalFrame,image:CanvasImageSourc
   if(p.alpha>0){
    c.globalCompositeOperation='source-over';c.globalAlpha*=p.alpha
    c.translate(p.x,p.y);c.rotate(p.angle);c.scale(p.scale,p.scale)
-   prop(c,image)
+   prop(c,image,paintMaterial)
   }
  }finally{c.restore()}
 }

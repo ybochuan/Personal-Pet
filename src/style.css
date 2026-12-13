@@ -29,7 +29,21 @@ button:disabled{opacity:.45;cursor:not-allowed}button:not(:disabled):hover{backg
 .zz{position:absolute;right:5%;top:13%;font:bold 21px Georgia;letter-spacing:-1px;color:var(--green);animation:snore 3s steps(6) infinite}
 .zz sup+sup{position:relative;top:-10px;font-size:22px}
 .float{position:absolute;top:16%;max-width:84%;z-index:2;text-align:center;pointer-events:none}
-#bubble{display:inline-block;background:#fffefa;border-radius:16px 16px 16px 5px;padding:9px 16px;box-shadow:0 5px 15px #5b382310;font-size:13px;color:#32473e}
+#bubble{--bubble-light:#fffdf8;--bubble-base:#f1e7d7;--bubble-edge:#ba9a78;--bubble-rim:#fffdf6;--bubble-text:#392a22;--bubble-glow:#59412238;
+ position:relative;display:inline-block;max-width:100%;overflow-wrap:anywhere;text-wrap:pretty;
+ background:linear-gradient(154deg,var(--bubble-light) 0%,var(--bubble-light) 32%,var(--bubble-base) 100%);
+ border:1px solid var(--bubble-edge);border-radius:15px;padding:8px 14px;
+ box-shadow:inset 0 1px 0 var(--bubble-rim),inset 0 -2px 3px var(--bubble-glow),0 3px 0 var(--bubble-edge),0 7px 12px var(--bubble-glow);
+ font-size:13px;font-weight:550;line-height:1.5;color:var(--bubble-text);animation:bubble-arrive .22s ease-out}
+#bubble::after{content:"";position:absolute;width:8px;height:8px;left:calc(50% - 4px);bottom:-5px;transform:rotate(45deg);
+ background:var(--bubble-base);border-right:1px solid var(--bubble-edge);border-bottom:1px solid var(--bubble-edge);border-radius:0 0 2px 0;box-shadow:2px 2px 2px var(--bubble-glow)}
+#bubble[data-tone=weather]{--bubble-light:#f9feff;--bubble-base:#deedf1;--bubble-edge:#829fae;--bubble-text:#203c4a}
+@media(prefers-color-scheme:dark){
+ #bubble{--bubble-light:#36343b;--bubble-base:#23242b;--bubble-edge:#9c7854;--bubble-rim:#82725e;--bubble-text:#fff1dc;--bubble-glow:#0007}
+ #bubble[data-tone=weather]{--bubble-light:#2e414b;--bubble-base:#232d39;--bubble-edge:#7398ad;--bubble-text:#edfaff}
+}
+@keyframes bubble-arrive{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
+main:is(.quiet,.eco,.hidden) #bubble{animation:none}
 .tip{position:absolute;bottom:15px;width:100%;justify-content:center;color:#4b554e}
 [data-state=sleep] .scene{background:#dfe8ee}
 [data-state=sleep] .terrain{color:#708c9c}

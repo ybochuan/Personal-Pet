@@ -1,5 +1,7 @@
 // Fair-weather interludes for KuroCat's native 360 × 320 stage.
 // t is a fraction of this single cue. No state, scene clock or weather selection lives here.
+import {fabric,glaze} from './weather-material.ts'
+import {paintPropMaterial} from './cat25-prop-material.ts'
 type Ctx = CanvasRenderingContext2D
 type Paint = string | CanvasGradient
 const fairIds = new Set(['sunny','clear-night','passing-cloud','overcast','sunset','wind','hot','humid','cold','forecast-cold','uv','breeze'])
@@ -201,6 +203,16 @@ function draw(c:Ctx,path:Path2D,fill?:Paint,line?:string,width=1.8) {
 function shape(c:Ctx,d:string,fill?:Paint,line?:string,width?:number) {
   draw(c,new Path2D(d),fill,line,width)
 }
+// Most fair-weather props draw a separate Path2D. Clip that geometry before
+// submitting a local, closed material rectangle; no paint may escape the prop.
+function surface(c:Ctx,d:string,fill:Paint,line:string,material:Parameters<typeof paintPropMaterial>[1],x:number,y:number,w:number,h:number,width=1.8) {
+  const path=new Path2D(d)
+  draw(c,path,fill)
+  c.save();c.clip(path);c.beginPath();c.rect(x,y,w,h)
+  paintPropMaterial(c,material,x,y,w,h)
+  c.restore()
+  draw(c,path,undefined,line,width)
+}
 function stroke(c:Ctx,d:string,color:string,width=1.7) {
   shape(c,d,undefined,color,width)
 }
@@ -229,12 +241,12 @@ export function drawNightAir(c:Ctx) {
 }
 function star(c:Ctx,x:number,y:number,size:number) {
   c.save();c.translate(x,y);c.scale(size,size)
-  shape(c,'M0 -10 Q1 -1 8 0 Q1 1 0 10 Q-1 1 -8 0 Q-1 -1 0 -10Z','#fff3b7','#b87c40',1.2)
+  shape(c,'M0 -10 Q1 -1 8 0 Q1 1 0 10 Q-1 1 -8 0 Q-1 -1 0 -10Z',glaze(c,0,0,10,'#fff','#fff1ac','#eeb64e'),'#b87c40',1.2)
   c.restore()
 }
 function cloud(c:Ctx,x:number,y:number) {
   c.save();c.translate(x,y)
-  shape(c,'M-26 10 C-43 10 -41 -12 -25 -10 C-18 -31 8 -29 14 -14 Q27 -16 29 -5 C44 -3 37 11 28 11Z',grad(c,-22,11,'#fcffff','#adbfcb'),'#728b9c')
+  surface(c,'M-26 10 C-43 10 -41 -12 -25 -10 C-18 -31 8 -29 14 -14 Q27 -16 29 -5 C44 -3 37 11 28 11Z',fabric(c,-9,-24,3,12,'#ffffff','#e8f8ff','#9fb6cb'),'#728b9c','cloud',-40,-27,79,39)
   stroke(c,'M-21 -9 Q-14 -24 1 -18','#ffffff',2.7)
   c.restore()
 }
@@ -245,10 +257,10 @@ function sunlight(c:Ctx,t:number,front:boolean,passing:boolean,thinCloud:boolean
   if(!front){
     if(moonlit){
       halo(c,87,89,65,'#5361a49e')
-      shape(c,'M87 71 C63 74 64 105 87 105 Q99 105 104 93 C86 102 76 81 87 71Z','#fff0bf','#6e6686')
+      shape(c,'M87 71 C63 74 64 105 87 105 Q99 105 104 93 C86 102 76 81 87 71Z',glaze(c,87,88,18,'#fffef8','#fff0bf','#eeaf63'),'#6e6686')
     }else{
       halo(c,87,89,68,'#ffce67b5')
-      oval(c,87,89,17,17,grad(c,71,107,'#fff0ac','#ffbe51'),'#cd8942')
+      oval(c,87,89,17,17,glaze(c,87,89,17,'#fffada','#ffda7d','#eb8a35'),'#cd8942')
       for(let j=0;j<8;j++){
         c.save();c.translate(87,89);c.rotate(j*pi/4+.23*slide)
         stroke(c,'M0 -23 V-29','#e3a34f',2.6);c.restore()
@@ -276,7 +288,7 @@ function sunlight(c:Ctx,t:number,front:boolean,passing:boolean,thinCloud:boolean
 }
 function night(c:Ctx,t:number) {
   halo(c,178,66,84,'#49588570');halo(c,177,53,40,'#5361a49e')
-  shape(c,'M181 35 C157 38 158 69 181 69 Q193 69 198 57 C180 66 170 45 181 35Z','#fff0bf','#6e6686')
+  shape(c,'M181 35 C157 38 158 69 181 69 Q193 69 198 57 C180 66 170 45 181 35Z',glaze(c,181,52,18,'#fffef8','#fff0bf','#eeaf63'),'#6e6686')
   const drift=ramp(t,0,.79)
   for(const side of [-1,1]){
     const x=177+82*side+13*drift,y=71+side*7-11*drift
@@ -293,6 +305,10 @@ function windowSeat(c:Ctx,t:number,night:boolean) {
   cloud(c,89-13*t,135)
   shape(c,'M46 184 L67 163 L91 179 L120 156 L139 177 V206 H46Z','#94afb7')
   shape(c,'M46 186 Q83 173 108 189 L137 175 V206 H46Z','#718f9c')
+  c.restore()
+  c.save(); c.clip(frame)
+  c.beginPath(); c.rect(48,81,88,124);paintPropMaterial(c,'glass',48,81,88,124)
+  stroke(c,'M57 131 L76 97 M60 141 L75 114','#f1ffff78',2.4)
   c.restore()
   stroke(c,'M93 83 V204 M49 151 H136','#698498',4)
   stroke(c,'M42 206 H141','#577482',10)
@@ -319,10 +335,11 @@ function evening(c:Ctx,t:number) {
 function hat(c:Ctx,x:number,y:number,angle:number,fold:number) {
   c.save();c.translate(x,y);c.rotate(angle)
   const brim=42-10*fold
-  oval(c,0,0,brim,8,'#e6bc76','#835d43')
+  oval(c,0,2,brim,8,'#9b5a38','#835d43',1)
+  oval(c,0,0,brim,8,fabric(c,-3,-8,0,8,'#fff5c7','#e6bc76','#b57a43'),'#835d43')
   stroke(c,`M${-brim+3} 0 Q0 10 ${brim-3} 0`,'#f8dc98',1.4)
   c.scale(1-.14*fold,1-.76*fold)
-  shape(c,'M-26 -2 Q-23 -27 -5 -27 Q21 -30 27 -4 Q0 5 -26 -2Z',grad(c,-28,-2,'#ffe4af','#edbf76'),'#835d43')
+  surface(c,'M-26 -2 Q-23 -27 -5 -27 Q21 -30 27 -4 Q0 5 -26 -2Z',glaze(c,-2,-12,29,'#fff1ba','#edbf76','#aa6734'),'#835d43','knit',-26,-30,54,34)
   shape(c,'M-24 -10 Q-3 -5 24 -13 L26 -6 Q-3 2 -26 -4Z','#c77162','#984940',1.1)
   stroke(c,'M-15 -17 Q-10 -24 0 -23','#fff1c9',2.3)
   c.restore()
@@ -337,7 +354,7 @@ function scarf(c:Ctx,t:number,id:'cold'|'wind'|'breeze') {
   const wave=wind?Math.sin(22*t):0, air=id==='wind'?pulse(t,.05,.2,.52,.9):0
   c.save();c.translate(17,5);c.rotate(wind?-1-.46*air+.09*wave:.04+.33*tight)
   const len=wind?42+19*air:32-7*tight, bow=wind?6*Math.sin(22*t-1):4
-  shape(c,`M-7 0 Q${bow-7} 17 ${wave*6-6} ${len} L${wave*6+10} ${len} Q${bow+9} 19 9 0Z`,'#6194ad','#375f71')
+  surface(c,`M-7 0 Q${bow-7} 17 ${wave*6-6} ${len} L${wave*6+10} ${len} Q${bow+9} 19 9 0Z`,fabric(c,-7,12,10,15,'#426986','#81b7c6','#335872'),'#375f71','knit',-14,0,31,len)
   for(let n=0;n<4;n++){
     const fx=wave*6-5+n*4.5
     stroke(c,`M${fx} ${len+1} l${wave*3} 4`,'#375f71',2)
@@ -345,9 +362,9 @@ function scarf(c:Ctx,t:number,id:'cold'|'wind'|'breeze') {
   stroke(c,`M${wave*6-5} ${len-6} h14`,'#a9dfdf',2.7)
   c.restore()
   c.scale(1-.09*tight,1+.17*tight)
-  shape(c,'M-38 -6 Q-2 7 37 -8 Q41 -3 39 6 Q3 23 -37 9 Q-41 4 -38 -6Z',grad(c,-7,15,'#a4d3d4','#619aad'),'#375f71')
+  surface(c,'M-38 -6 Q-2 7 37 -8 Q41 -3 39 6 Q3 23 -37 9 Q-41 4 -38 -6Z',fabric(c,-11,-7,2,16,'#cff2e7','#83bbbe','#345d77'),'#375f71','knit',-42,-8,84,25)
   stroke(c,'M-34 1 Q-8 10 20 3','#d0f2e8',2)
-  oval(c,20,6,7,6,'#76aab8','#375f71')
+  oval(c,20,6,7,6,glaze(c,20,6,7,'#d3ebe3','#87c2ca','#3c717e'),'#375f71')
   c.restore()
 }
 function windy(c:Ctx,t:number,front:boolean,id:'wind'|'breeze') {
@@ -366,7 +383,7 @@ function windy(c:Ctx,t:number,front:boolean,id:'wind'|'breeze') {
       c.save();c.globalAlpha*=pulse(u,0,.1,.88,1)
       c.translate(38+270*u,95+68*i-12*u+17*Math.sin(3*pi*u+i))
       c.rotate(.55*Math.cos(3*pi*u+i)+(id==='wind'?u*2*pi:0))
-      shape(c,'M-11 0 Q-4 -12 11 -2 Q5 9 -11 0Z',i?'#e6b870':'#a7ca82',i?'#9b7647':'#638568',1.45)
+      shape(c,'M-11 0 Q-4 -12 11 -2 Q5 9 -11 0Z',i?fabric(c,-2,-6,0,5,'#ffe69a','#e6b870','#ab6938'):fabric(c,-2,-6,0,5,'#d2ed9e','#a7ca82','#54825b'),i?'#9b7647':'#638568',1.45)
       stroke(c,'M-13 2 Q-8 0 4 -1',i?'#9b7647':'#638568',1.3)
       c.restore()
     }
@@ -393,14 +410,15 @@ function chill(c:Ctx,t:number) {
 function forecast(c:Ctx,t:number) {
   stroke(c,'M51 251 V114 Q51 102 63 102 H108 Q119 102 119 114 V251','#77645c',8)
   shape(c,'M52 251 V114 Q52 104 62 104 H108 Q118 104 118 114 V251Z',grad(c,104,251,'#e9cba5','#c09778'))
-  shape(c,'M60 117 H109 V237 H60Z','#d5b28e','#b38a6a')
-  oval(c,105,180,5,5,'#ffdf8c','#8e6849')
+  surface(c,'M60 117 H109 V237 H60Z',fabric(c,60,129,109,131,'#bf8e6b','#e6bd95','#c1916f'),'#b38a6a','walnut',60,117,49,120)
+  oval(c,105,180,5,5,glaze(c,105,180,5,'#fffbda','#efbb68','#975830'),'#8e6849')
   stroke(c,'M84 143 V161 Q84 165 90 162','#635a58',4)
   const coat=jacket(t)
   c.save();c.translate(coat.x,coat.y)
   c.rotate(.09*Math.sin(pi*ramp(t,.23,.53))-.05*Math.sin(2*pi*ramp(t,.54,.74)))
   stroke(c,'M0 10 C-11 6 -3 -6 0 -4 Q5 -4 4 2','#545779',2.4)
-  shape(c,'M-12 9 L-24 15 L-33 43 L-20 49 L-15 31 L-17 64 Q0 69 18 64 L15 31 L21 47 L34 42 L23 15 L12 9Z',grad(c,8,68,'#95bfbb','#518b88'),'#395d60',2.1)
+  surface(c,'M-12 9 L-24 15 L-33 43 L-20 49 L-15 31 L-17 64 Q0 69 18 64 L15 31 L21 47 L34 42 L23 15 L12 9Z',fabric(c,-18,13,21,56,'#aee6d6','#70b0a5','#366869'),'#395d60','fleece',-34,8,69,61,2.1)
+  stroke(c,'M-18 21 L-20 31 M14 24 L22 41 M5 57 L12 57','#3866639e',2.9)
   shape(c,'M-13 9 Q-15 -2 0 3 Q16 0 12 9 L1 23Z','#ede5cf','#395d60')
   stroke(c,'M1 23 V65 M-13 43 L-6 49 M7 49 L13 43','#395d60',1.6)
   for(const y of [29,39,49])oval(c,-3,y,1.8,1.8,'#ffebaf')
@@ -422,17 +440,18 @@ function water(c:Ctx,t:number,front:boolean) {
   }
   c.save();c.translate(cup.x,cup.y);c.rotate(cup.angle)
   shape(c,'M16 7 Q33 2 30 15 Q29 23 17 23 V18 Q25 18 25 13 Q25 9 17 12Z','#ebfaf4','#517579')
-  shape(c,'M-19 0 L-15 27 Q0 34 15 27 L19 0Z',grad(c,0,30,'#f6fff9','#b4dcd7'),'#517579')
+  surface(c,'M-19 0 L-15 27 Q0 34 15 27 L19 0Z',fabric(c,-17,10,18,17,'#effff9','#b8dae2','#648696'),'#517579','glass',-19,0,38,32)
   const level=8+9*cup.drank
-  shape(c,`M-14 ${level} Q0 ${level+5} 14 ${level} L12 24 Q0 29 -12 24Z`,'#75bbcd')
-  oval(c,0,level,14,2.8,'#96daea')
-  oval(c,0,0,19,4,'#bededc','#517579')
+  shape(c,`M-14 ${level} Q0 ${level+5} 14 ${level} L12 24 Q0 29 -12 24Z`,fabric(c,-12,level,11,25,'#aae9f0','#75bbcd','#44839f'))
+  oval(c,0,level,14,2.8,fabric(c,0,level-3,0,level+3,'#54a4bd','#96daea','#e9ffff'))
+  oval(c,0,0,19,4,fabric(c,0,-4,0,4,'#6b919b','#bededc','#eefff3'),'#517579')
+  stroke(c,'M-14 -2 Q-4 -5 8 -3','#ffffff',1.65)
   stroke(c,'M-13 6 L-11 19 M-8 3 L4 3','#fffff5',2.4)
   c.restore()
 }
 function mat(c:Ctx) {
     oval(c,170,251,91,15,'#579e985e')
-    oval(c,170,246,92,16,grad(c,230,262,'#c4f4eb','#74bcb0'),'#4f8f86',2.1)
+    oval(c,170,246,92,16,fabric(c,164,230,171,262,'#c4f4eb','#95d7c5','#5fa598'),'#4f8f86',2.1)
     stroke(c,'M86 247 C102 264 237 263 253 247','#e7ffeb',2.1)
     stroke(c,'M102 242 L119 244 M115 248 L129 250 M218 247 L236 244','#5da99c')
 }
@@ -441,7 +460,7 @@ function summer(c:Ctx,t:number,front:boolean) {
   const f=fan(t)
   c.save();c.translate(f.x,f.y);c.rotate(f.angle)
   stroke(c,'M0 4 V-34','#815e3e',6);stroke(c,'M0 4 V-34','#c49860',3)
-  shape(c,'M0 -18 C-20 -23 -32 -50 -19 -65 Q0 -81 19 -65 C32 -50 20 -23 0 -18Z',grad(c,-72,-18,'#ffefb8','#dcb377'),'#926f46')
+  surface(c,'M0 -18 C-20 -23 -32 -50 -19 -65 Q0 -81 19 -65 C32 -50 20 -23 0 -18Z',fabric(c,-19,-67,21,-26,'#fff5d1','#f0d498','#c0854a'),'#926f46','paper',-28,-75,56,58)
   for(let j=-2;j<=2;j++)stroke(c,`M0 -21 Q${j*8} -39 ${j*8} ${-70+Math.abs(j)*3}`,'#af8956',1.2)
   stroke(c,'M-21 -48 Q-1 -57 21 -48 M-18 -38 Q0 -45 18 -38','#fff0c3',1.4)
   stroke(c,'M-4 -17 H4 M-3 -13 H3','#4d958a',2.8)
@@ -485,10 +504,11 @@ export function drawWeatherFair(ctx:Ctx,id:string,t:number,w:number,h:number,lay
     case 'wind': windy(ctx,t,front,id);break
     case 'uv':
       if(!front){
-        shape(ctx,'M60 130 L78 102 L143 102 L126 130Z','#8fc8b5','#4d817c')
+        surface(ctx,'M60 130 L78 102 L143 102 L126 130Z',fabric(ctx,73,103,78,130,'#d3fae5','#8fc8b5','#4b988d'),'#4d817c','nylon',60,102,83,28)
+        shape(ctx,'M60 130 L126 130 L126 135 L60 135Z','#52867b','#4d817c',1)
         stroke(ctx,'M75 126 V243','#548982',4)
         shape(ctx,'M61 131 L126 131 L179 243 L57 243Z',grad(ctx,131,242,'#79b6af12','#559b936e'))
-        oval(ctx,274,103,16,16,'#ffd585','#cb9457')
+        oval(ctx,274,103,16,16,glaze(ctx,274,103,16,'#fffada','#ffda7d','#eb8a35'),'#cb9457')
         ctx.save();ctx.translate(274,103)
         for(let j=0;j<8;j++){
           ctx.rotate(pi/4)

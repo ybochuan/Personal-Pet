@@ -67,19 +67,31 @@ export function windowEdgeFrame(cue:WindowEdgeCue,ageMs:number,reduced=false):Wi
     const settle=reduced?1:ease(ageMs,30,490)
     const blinkAt=reduced?0:ageMs%5100
     const blink=ease(blinkAt,2390,2480)*(1-ease(blinkAt,2510,2730))
-    const y=cue.contact.v*320,rigOffsetY=(y-248)*settle
-    cat.lieIntensity=.76*settle
-    cat.headPitch=.24*settle-.14*blink
-    cat.headOffsetY=3*settle
-    cat.eyeGazeY=.48*(1-settle)+.14
-    cat.earTwitch=reduced?0:2.2*ease(ageMs,90,150)*(1-ease(ageMs,190,360))
-    cat.blinkProgress=blink
-    cat.tailFlickY=reduced?0:3*Math.sin(ageMs/530)*settle
+    const y=cue.contact.v*320,rigOffsetY=y-248
+    const checkAt=reduced?0:ageMs%5900
+    const peek=ease(checkAt,875,1330)*(1-ease(checkAt,1590,2210))
     const x=cue.contact.u*360
-    cat.leftPaw={x:164+(x-22-164)*settle,y:235+(y-235)*(reduced?1:ease(ageMs,62,352))-rigOffsetY}
-    cat.rightPaw={x:204+(x+22-204)*settle,y:235+(y-235)*(reduced?1:ease(ageMs,122,424))-rigOffsetY}
+    // Only the face and two toes clear this edge. Keep the support fixed
+    // even during descent, including off-centre and reduced-motion contacts.
+    cat.windowTop={x,y:248}
+    const notice=ease(checkAt,673,808)*(1-ease(checkAt,1640,2000))
+    const flick=ease(checkAt,548,632)*(1-ease(checkAt,653,845))
+    cat.bodyShiftX=(x-184)*.68*settle
+    cat.lieIntensity=.92*settle-.085*peek
+    cat.headPitch=.21*settle+.19*peek-.13*blink
+    cat.headOffsetY=6+8*settle-10*peek+1.45*blink
+    cat.headYaw=dir*.27*peek
+    cat.headTilt=dir*.09*peek
+    cat.eyeGazeX=dir*(.58*notice-.31*peek)
+    cat.eyeGazeY=.48*(1-settle)+.14+.52*peek
+    cat.pupilScale=1+.10*notice-.045*peek
+    cat.earTwitch=reduced?0:dir*(2.2*ease(ageMs,90,150)*(1-ease(ageMs,190,360))+2.8*flick)
+    cat.earFold=.1*settle*(1-notice)+.07*blink
+    cat.blinkProgress=blink
+    cat.leftPaw={x:x-22,y:cat.windowTop.y}
+    cat.rightPaw={x:x+22,y:cat.windowTop.y}
     cat.leftPawActive=cat.rightPawActive=true
-    return {cat,stage:settle<1?'top-settle':'top-rest',prop:null,rigOffsetY,weight:reduced?1:ease(ageMs,0,100)}
+    return {cat,stage:settle<1?'top-settle':peek>.43?'top-grip-peek':'top-rest',prop:null,rigOffsetY,weight:1}
   }
   if(cue.kind==='notice'){
     const notice=pulse(0,140,440,730)

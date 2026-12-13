@@ -1,6 +1,6 @@
 [package]
 name = "lancompanion"
-version = "1.2.0-beta.6.8"
+version = "1.2.0-beta.6.9"
 description = "An independent, local desktop companion"
 edition = "2021"
 

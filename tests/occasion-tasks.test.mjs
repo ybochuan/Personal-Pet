@@ -22,12 +22,13 @@ function sample(name,t,reduced=false){
      Object.assign(o,stack.pop())
     }
     ops.push([k,...args])
+    if(k==='createLinearGradient')return {addColorStop:(...pair)=>ops.push(['stop',...pair])}
    }
   },
   set(o,k,v){
    if(k==='globalAlpha')assert.ok(v>=0&&v<=.8)
    if(typeof v==='number')assert.ok(Number.isFinite(v))
-   ops.push([k,v]);o[k]=v;return true
+   ops.push([k,v?.addColorStop?'gradient':v]);o[k]=v;return true
   }
  })
  for(const layer of ['behind','front']){

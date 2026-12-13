@@ -22,6 +22,7 @@ function commands({paint}){
      Object.assign(obj,stack.pop())
     }
     out.push([key,...args])
+    if(key==='createLinearGradient')return {addColorStop:(...pair)=>out.push(['stop',...pair])}
     if(key==='createRadialGradient')return {addColorStop:(...pair)=>out.push(['stop',...pair])}
    }
   },

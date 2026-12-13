@@ -389,7 +389,7 @@
     ctx.restore();
   }
 
-  function drawMouse(ctx, state, kbThemeName) {
+  function drawMouse(ctx, state, kbThemeName, paintMaterial) {
     const th = KB_THEMES[kbThemeName] || KB_THEMES.classicMilk;
     const cx = MOUSE_BASE.x + state.mouseOffsetX;
     const cy = MOUSE_BASE.y + state.mouseOffsetY + state.mousePress * 1.6;
@@ -408,6 +408,22 @@
     ctx.beginPath();
     ctx.ellipse(0, 0, 13.5, 16.5, 0, 0, Math.PI * 2);
     ctx.fill();
+    if (state.cat25Coat === true) {
+      // Keep a soft highlight under the paw and a cool rolled edge on the far side.
+      const shell = ctx.createRadialGradient(-5, -7, .5, -3, -4, 20);
+      shell.addColorStop(0, 'rgba(255,253,241,.68)');
+      shell.addColorStop(.45, 'rgba(255,244,226,.08)');
+      shell.addColorStop(.74, 'rgba(70,73,104,.15)');
+      shell.addColorStop(1, 'rgba(37,29,55,.55)');
+      ctx.fillStyle = shell;
+      ctx.fill();
+      paintMaterial?.(ctx, 'plastic', -13.5, -16.5, 27, 33);
+      ctx.lineWidth = .95;
+      ctx.strokeStyle = 'rgba(255,255,252,.72)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 11.8, 14.7, 0, Math.PI * .98, Math.PI * 1.56);
+      ctx.stroke();
+    }
 
     // The standard skin faces the cat. Only the pressed half recedes; the
     // opposite half, scroll wheel and shell stay bright.
@@ -444,6 +460,23 @@
     ctx.fillStyle = th.wheel;
     roundedRectPath(ctx, -1.9, 2.5, 3.8, 8.5, 1.9);
     ctx.fill();
+    if (state.cat25Coat === true) {
+      const wheel = ctx.createLinearGradient(-1.9, 0, 1.9, 0);
+      wheel.addColorStop(0, 'rgba(43,27,52,.40)');
+      wheel.addColorStop(.34, 'rgba(255,251,219,.64)');
+      wheel.addColorStop(1, 'rgba(74,34,42,.36)');
+      ctx.fillStyle = wheel;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(55,39,30,.48)';
+      ctx.lineWidth = .64;
+      ctx.stroke();
+      ctx.beginPath();
+      for (let y = 5; y < 10; y += 2) {
+        ctx.moveTo(-1.25, y);
+        ctx.lineTo(1.25, y);
+      }
+      ctx.stroke();
+    }
 
     ctx.strokeStyle = th.mouseBorder;
     ctx.lineWidth = 1.7;
@@ -610,7 +643,7 @@
     ctx.restore();
   }
 
-  function drawKeyboard(ctx, state, kbThemeName, eyeThemeName) {
+  function drawKeyboard(ctx, state, kbThemeName, eyeThemeName, paintMaterial) {
     const th = KB_THEMES[kbThemeName] || KB_THEMES.classicMilk;
     const eye = EYE_THEMES[eyeThemeName] || EYE_THEMES.neonChartreuse;
     const tl = screenQuadPoint(-0.012, -0.04);
@@ -631,10 +664,27 @@
       { x: br.x, y: br.y + depth }, { x: bl.x, y: bl.y + depth }, 5.5);
     ctx.fillStyle = th.base;
     ctx.fill();
+    if (state.cat25Coat === true) {
+      const rail = ctx.createLinearGradient(bl.x, 0, br.x, 0);
+      rail.addColorStop(0, 'rgba(233,219,205,.16)');
+      rail.addColorStop(.18, 'rgba(255,250,240,.41)');
+      rail.addColorStop(.45, 'rgba(193,203,210,.19)');
+      rail.addColorStop(.96, 'rgba(15,19,32,.4)');
+      rail.addColorStop(1, 'rgba(211,219,226,.31)');
+      ctx.fillStyle = rail;
+      ctx.fill();
+      paintMaterial?.(ctx, 'steel', bl.x, tl.y + depth, br.x - bl.x, bl.y - tl.y);
+    }
 
     roundedQuadPath(ctx, tl, tr, br, bl, 5.0);
     ctx.fillStyle = th.deck;
     ctx.fill();
+    const bevels = state.cat25Coat === true ? [] : null;
+    if (bevels) {
+      ctx.strokeStyle = 'rgba(255,250,232,.44)';
+      ctx.lineWidth = .78;
+      ctx.stroke();
+    }
 
     const padU = 0.0028, padV = 0.014;
     for (const cap of KEYCAPS) {
@@ -652,6 +702,22 @@
       roundedQuadPath(ctx, kTL, kTR, kBR, kBL, 1.5);
       ctx.fillStyle = cap.isAccent ? th.accent : th.key;
       ctx.fill();
+      if (bevels) {
+        // Rows share a level upper edge in the projected keyboard. At rest the
+        // lip is bright; on depression it slips under the rim of the switch.
+        let bevel = bevels[cap.row];
+        if (!bevel) {
+          bevel = ctx.createLinearGradient(0, kTL.y - dy, 0, kBL.y - dy);
+          bevel.addColorStop(0, 'rgba(255,253,248,.70)');
+          bevel.addColorStop(.21, 'rgba(255,253,248,.06)');
+          bevel.addColorStop(.71, 'rgba(88,73,72,.04)');
+          bevel.addColorStop(.84, 'rgba(57,49,60,.26)');
+          bevel.addColorStop(1, 'rgba(43,36,59,.40)');
+          bevels[cap.row] = bevel;
+        }
+        ctx.fillStyle = bevel;
+        ctx.fill();
+      }
       if (state.marqueeEnabled !== false) {
         const phase = ((state.marqueePhase || 0) % 1 + 1) % 1;
         const ku = (su0 + su1) * 0.5;
@@ -1465,6 +1531,21 @@
       const c1b = H(rightCheekX + 1.5, bd.cheekCtrlTopY);
       ctx.bezierCurveTo(c1a.x, c1a.y, c1b.x, c1b.y, rCheek.x, rCheek.y);
 
+      if (state.windowTop) {
+        // A continuous round jaw replaces the neck, shoulders and hips. Its
+        // lower contour stays behind the sill even at the tallest peek.
+        const jaw = H(cheekShift, 39);
+        const r1 = H(rightCheekX, 29), r2 = H(22 + cheekShift, 39);
+        const l1 = H(-22 + cheekShift, 39), l2 = H(leftCheekX, 29);
+        ctx.bezierCurveTo(r1.x, r1.y, r2.x, r2.y, jaw.x, jaw.y);
+        ctx.bezierCurveTo(l1.x, l1.y, l2.x, l2.y, lCheek.x, lCheek.y);
+        const a = H(leftCheekX - 1.5, bd.cheekCtrlTopY);
+        const b = H(-bd.crownCtrlW + cheekShift * 0.3, bd.crownBaseY + crownDrop);
+        ctx.bezierCurveTo(a.x, a.y, b.x, b.y, crown.x, crown.y);
+        ctx.closePath();
+        return;
+      }
+
       const c2a = H(rNeckX, bd.neckCtrlY);
       const c2b = B(neckWaistW, bd.waistCtrlY + breath * 0.5);
       ctx.bezierCurveTo(c2a.x, c2a.y, c2b.x, c2b.y, rHip.x, rHip.y);
@@ -1510,7 +1591,16 @@
     ctx.save();
     if (!pal.bodyShade) {
       traceSilhouette();
-      ctx.fillStyle = rgbaToCss(pal.body);
+      if (state.cat25Coat === true) {
+        // Same geometry for every gesture. Light wraps around the upper cheek
+        // and back; the base stays near black without losing the shoulder.
+        const coat = ctx.createLinearGradient(headCenter.x - 37, headCenter.y - 52, seatX + 46, seatY + 25);
+        coat.addColorStop(0, '#39373e');
+        coat.addColorStop(.36, '#222127');
+        coat.addColorStop(.73, '#17161b');
+        coat.addColorStop(1, '#101014');
+        ctx.fillStyle = coat;
+      } else ctx.fillStyle = rgbaToCss(pal.body);
       ctx.fill();
     }
 
@@ -1711,6 +1801,7 @@
       ctx.restore();
     }
 
+    if (state.windowTop) return;
     // Tucked hind paws
     ctx.save();
     ctx.translate(seatX, seatY);
@@ -1732,6 +1823,7 @@
     ctx.beginPath();
     ctx.ellipse(leftHindX + hindW * 0.5, leftHindY + leftHindH * 0.5, hindW * 0.5, leftHindH * 0.5, 0, 0, Math.PI * 2);
     ctx.fill();
+    if (!leftHindPawTex) darkIvoryPawEdge(ctx, skin, pal.hindPaw || pal.paws);
     if (leftHindPawTex) {
       const cx = leftHindX + hindW * 0.5, cy = leftHindY + leftHindH * 0.5;
       const rx = hindW * 0.5, ry = leftHindH * 0.5;
@@ -1748,6 +1840,7 @@
       ctx.beginPath();
       ctx.ellipse(rightHindX + hindW * 0.5, rightHindY + rightHindH * 0.5, hindW * 0.5, rightHindH * 0.5, 0, 0, Math.PI * 2);
       ctx.fill();
+      if (!rightHindPawTex) darkIvoryPawEdge(ctx, skin, pal.hindPaw || pal.paws);
       if (rightHindPawTex) {
         const cx = rightHindX + hindW * 0.5, cy = rightHindY + rightHindH * 0.5;
         const rx = hindW * 0.5, ry = rightHindH * 0.5;
@@ -2416,6 +2509,7 @@
         ctx.beginPath();
         ctx.ellipse(end.x, end.y, pawR, pawR * 0.85, 0, 0, Math.PI * 2);
         ctx.fill();
+        darkIvoryPawEdge(ctx, skin, limbPawCol);
       }
     }
 
@@ -2563,6 +2657,7 @@
         ctx.fillStyle = rgbaToCss(pal.paws);
         roundedRectPath(ctx, bottom.x - 7.5, bottom.y - 13, 15, 18, 6.5);
         ctx.fill();
+        darkIvoryPawEdge(ctx, skin, pal.paws);
       }
     }
 
@@ -2618,7 +2713,11 @@
     if (lDist < 6.0 && !state.leftPawActive) {
       if (lieS < 0.78) drawIdleFrontLeg(ctx, lIdleTop, { x: seatX - idleBotX, y: idleBotY }, true, skin, outlineOnly);
     } else {
-      const mid = { x: (ls.x + lPos.x) * 0.5 - 6 - elbowFlare, y: (ls.y + lPos.y) * 0.5 - 6 + elbowFlare * 0.4 };
+      const bend = state.cat25Coat === true && state.cat25MouseReach === true
+        ? Math.max(0, Math.min(1, (Math.abs(lPos.x-ls.x)-18)/34)) : 0;
+      const mid = { x: (ls.x + lPos.x) * 0.5 - 6 - elbowFlare - 4*bend,
+        y: (ls.y + lPos.y) * 0.5 - 6 + elbowFlare * 0.4 + 12*bend };
+      // Arc the elbow with no change to the actual mouse/paw contact point.
       drawLimb(ctx, ls, mid, lPos, bd.limbStartW, bd.limbEndW, false, 0.78, skin, true, outlineOnly);
     }
 
@@ -2691,6 +2790,17 @@
 
   function colorBrightness(c) {
     return Math.max(c.r, c.g, c.b);
+  }
+
+  // Stroke the just-filled paw path, never a second outline around the leg.
+  function darkIvoryPawEdge(ctx, skin, paw) {
+    if (!isClassicBlackRim(skin) || !paw || paw.r < .94 || paw.g < .91 || paw.b < .87) return;
+    ctx.save();
+    ctx.strokeStyle = '#282329';
+    ctx.lineWidth = 1.35;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.restore();
   }
 
   function isClassicBlackRim(skin) {
@@ -5665,7 +5775,15 @@
     } else {
       ctx.save();
       traceLongCatSilhouette();
-      ctx.fillStyle = rgbaToCss(pal.body);
+      if (state.cat25Coat === true && !pal.bodyShade) {
+        // Follow the swinging hip, not the seated anchor, while held.
+        const coat = ctx.createLinearGradient(headCenter.x - 37, headCenter.y - 52, rumpCenterX + 46, torsoBottomY + bottomDip);
+        coat.addColorStop(0, '#39373e');
+        coat.addColorStop(.36, '#222127');
+        coat.addColorStop(.73, '#17161b');
+        coat.addColorStop(1, '#101014');
+        ctx.fillStyle = coat;
+      } else ctx.fillStyle = rgbaToCss(pal.body);
       ctx.fill();
       ctx.clip();
 
@@ -6245,7 +6363,17 @@
       const tw = ctx.measureText(b.label).width;
       const w = Math.max(19, tw + 11);
       const h = 17;
-      ctx.fillStyle = 'rgba(34, 28, 24, 0.90)';
+      if (state.cat25Coat === true) {
+        const badge = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
+        badge.addColorStop(0, '#766458');
+        badge.addColorStop(.2, '#493c38');
+        badge.addColorStop(.78, '#2e272b');
+        badge.addColorStop(.87, '#17151c');
+        badge.addColorStop(1, '#45363a');
+        ctx.fillStyle = badge;
+      } else {
+        ctx.fillStyle = 'rgba(34, 28, 24, 0.90)';
+      }
       roundedRectPath(ctx, -w * 0.5, -h * 0.5, w, h, 5);
       ctx.fill();
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
@@ -7664,16 +7792,16 @@
     const holdingGamepad = holdsGamepad(state);
     const holdingStylus = !holdingGamepad && !!(state.isTabletActive && state.leftPawActive && dizzy <= 0.35 && lie <= 0.45);
 
-    if (!holdingGamepad && !opts.hideDesk) {
+    if (!state.windowTop && !holdingGamepad && !opts.hideDesk) {
       if (!opts.hideMouse) {
         if (state.isTabletActive) {
           drawTablet(ctx, state, kbTheme, eyeTheme);
           if (!holdingStylus) drawParkedStylus(ctx, kbTheme);
         } else {
-          drawMouse(ctx, state, kbTheme);
+          drawMouse(ctx, state, kbTheme, opts.paintPropMaterial);
         }
       }
-      if (!opts.hideKeyboard) drawKeyboard(ctx, state, kbTheme, eyeTheme);
+      if (!opts.hideKeyboard) drawKeyboard(ctx, state, kbTheme, eyeTheme, opts.paintPropMaterial);
     }
 
     // 2-stage dizzy transform: wobble -> 90-deg sideways collapse onto the keyboard
@@ -7698,6 +7826,28 @@
       drawEar3D(ctx, false, state.headYaw * RIG.yawPerUnit, state.headPitch * RIG.pitchPerUnit, state.earFold, -state.earTwitch * 0.045, skin, outlineOnly);
       ctx.restore();
     };
+
+    // The real window owns everything below this lip. Do not paint the
+    // lying rig's tail (including its front curl), limbs or body outlines,
+    // even during entry. Its two toe caps are painted after the clip.
+    if (state.windowTop) {
+      const sill = state.windowTop;
+      headCenter.x = sill.x + state.headYaw * RIG.headShiftPerYaw;
+      headCenter.y = sill.y - 39 + state.headOffsetY + breath * .36;
+      ctx.beginPath();
+      ctx.rect(0, 0, 360, sill.y);
+      ctx.clip();
+      if (stateWhiteOutline) {
+        drawEarsLayer(true);
+        drawUnifiedSilhouette(ctx, seatX, seatY, headCenter, breath, state, skin, true);
+      }
+      drawEarsLayer(false);
+      drawUnifiedSilhouette(ctx, seatX, seatY, headCenter, breath, state, skin, false);
+      drawHeadFeatures(ctx, headCenter, state, eyeTheme, skin);
+      ctx.restore(); // pose transform
+      ctx.restore(); // canvas scale
+      return { seatX, seatY, headCenter };
+    }
 
     const drawHindFootLayer = (outlineOnly) => {
       if (state.hindFootActive <= 0.03 || dizzy >= 0.45 || lie >= 0.45) return;
@@ -7831,7 +7981,7 @@
     drawFloatingBadges(ctx, state);
 
     // Sleep Z or petting sparkles
-    if ((state.sleepiness > 0.5 || lie > 0.5) && dizzy < 0.2) {
+    if (!state.hideSleepMarks && (state.sleepiness > 0.5 || lie > 0.5) && dizzy < 0.2) {
       const zPhase = (state.time * 0.7) % 1;
       const zPhase2 = (state.time * 0.7 + 0.5) % 1;
       ctx.save();
