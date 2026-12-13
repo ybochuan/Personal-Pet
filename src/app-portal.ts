@@ -43,23 +43,36 @@ export function appPortalFrame(seconds:number,reduced=false){
  if(!Number.isFinite(seconds)||seconds<0||seconds>=APP_PORTAL.ms/1000)return null
  const t=reduced?2.26:seconds
  const pulse=(a:number,b:number,c:number,d:number)=>smooth(t,a,b)*(1-smooth(t,c,d))
- const peek=pulse(.16,.65,2.24,2.79),proud=pulse(2.12,2.45,2.97,3.36)
- const probe=.73*pulse(.64,.84,.9,1.07)+pulse(1.03,1.29,1.62,2.05)
- const lift=smooth(t,1.32,1.96),rise=smooth(t,1.36,1.99),settle=smooth(t,2.03,2.38)
+ const weight=reduced?1:pulse(0,.14,3.26,3.42)
+ const peek=pulse(.16,.6,2.24,2.8),proud=pulse(2.09,2.49,2.97,3.32)
+ const load=pulse(.07,.19,.27,.47)
+ const dip=pulse(.55,.81,.86,1.04),grab=pulse(1.07,1.31,3,3.32)
+ const lift=smooth(t,1.36,1.99),settle=smooth(t,2,2.36)
+ const look=pulse(.06,.37,2.54,3.19)
+ const bodyShiftX=reduced?0:3*load-8*pulse(.32,.71,.91,1.04)-10*pulse(1.07,1.32,1.58,2.22)+4*proud
+ const opening=pulse(.08,.54,2.01,2.68)*(1-.07*pulse(.73,.84,.86,1.03)-.12*pulse(1.21,1.32,1.38,1.59))
+ const icon={
+  x:89-18*lift+7*Math.sin(Math.PI*lift)+4*settle,y:252-71*lift+6*settle,
+  scale:.28+.62*lift,angle:-.11-.12*Math.sin(Math.PI*lift)+.15*settle,alpha:pulse(1.35,1.62,2.71,2.99),
+ }
+ // Grip the edge of the actual rotated/scaled tile until it fades, then lower the paw.
+ const edge=31*icon.scale+3
+ const leftPaw={
+  x:164-46*dip+(icon.x+edge*Math.cos(icon.angle)-164)*grab,
+  y:235+13*dip+(icon.y+edge*Math.sin(icon.angle)-235)*grab-7*Math.sin(Math.PI*(dip+grab)),
+ }
  return {
   stage:reduced?'reduced':t<.67?'peek':t<1.35?'fish':t<2.24?'lift':'proud',
-  t,opening:pulse(.03,.47,2.18,2.84),
+  t,weight,opening,
   cat:{
-   headYaw:-.65*peek+.16*proud,headTilt:-.20*peek+.17*proud,headPitch:.48*peek-.3*proud,
-   headOffsetY:(11+3*Math.sin(t*8))*peek-10*proud,eyeGazeX:-.72*peek,eyeGazeY:.45*peek,
-   blinkProgress:pulse(2.72,2.84,2.96,3.10)*.95,pupilScale:1+.31*probe,
-   bodyShiftX:-8*peek+5*proud,tailFlickX:proud*Math.sin(t*12)*21,
-   leftPawActive:probe>.05,leftPaw:{x:164-probe*64,y:235+probe*(17-54*lift)},
+   headYaw:-.65*peek+.16*proud,headTilt:-.20*peek+.17*proud,headPitch:(.48-.34*lift)*peek-.22*proud,
+   headOffsetY:10*peek+5*dip-7*lift*peek-10*proud,eyeGazeX:-.78*look,eyeGazeY:(.54-.49*lift)*look,
+   blinkProgress:pulse(2.72,2.84,2.96,3.10)*.95,pupilScale:1+.22*dip+.31*grab,
+   bodyShiftX,bodyTilt:.03*load-.064*peek+.04*proud,tailFlickX:reduced?0:13*dip-12*grab+proud*Math.sin(t*10)*15,
+   leftPawActive:dip+grab>0||bodyShiftX!==0,leftPaw,
+   rightPawActive:bodyShiftX!==0,rightPaw:{x:204,y:235},
   },
-  icon:{
-   x:89-21*rise-10*settle,y:251-66*rise+6*settle+2.1*Math.sin(t*9)*(1-settle),
-   scale:.26+.63*rise,angle:-.19+.17*settle,alpha:pulse(1.35,1.58,2.8,3.13),
-  },
+  icon,
  }
 }
 
@@ -71,6 +84,7 @@ function opening(c:Context,{opening:width,t}:PortalFrame){
  // drawScene clears its destination. Composite behind the paw, front-to-back, without a second canvas.
  c.globalCompositeOperation='destination-over'
  c.translate(89,252);c.scale(width,.78+.22*width)
+ c.globalAlpha*=Math.min(1,width*2.5)
  const ellipse=(x:number,y:number,rx:number,ry:number)=>{
   c.beginPath();c.ellipse(x,y,rx,ry,0,0,Math.PI*2)
  }
@@ -83,10 +97,12 @@ function opening(c:Context,{opening:width,t}:PortalFrame){
  ellipse(0,0,39,9);c.strokeStyle='#a78ffc';c.setLineDash([12,18,9,40]);c.lineDashOffset=t*26;c.stroke()
  c.setLineDash([])
  ellipse(0,0,45,13);c.strokeStyle='#7566ac';c.stroke();c.fillStyle='#070911';c.fill()
+ // Compress the gradient, not just its path, for a feathered elliptical halo.
+ c.scale(1,.35)
  const glow=c.createRadialGradient(0,0,1,0,0,62)
  glow.addColorStop(0,'#07081500');glow.addColorStop(.64,'#07081500')
  glow.addColorStop(.81,'#9875f14e');glow.addColorStop(1,'#a191ff00')
- ellipse(0,0,63,22);c.fillStyle=glow;c.fill()
+ ellipse(0,0,62,62);c.fillStyle=glow;c.fill()
  c.restore()
 }
 

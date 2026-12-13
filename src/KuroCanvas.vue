@@ -17,6 +17,8 @@ import {drawWeatherFair,weatherFairPose} from './weather-fair-fx'
 import {drawWeatherRain,weatherRainPose} from './weather-rain-fx'
 import {drawWeatherSnow,weatherSnowPose} from './weather-snow-fx'
 import {drawWindowProp,windowFrame,type WindowCue} from './window-choreography'
+import {blendMotionLayer} from './motion-layer'
+import {edgeCharacterPose,type CharacterDock} from './edge-character-pose'
 import {APP_PORTAL,appPortalFrame,drawAppPortal} from './app-portal'
 
 type State = { [field:string]: number | boolean | {x:number;y:number} }
@@ -32,10 +34,10 @@ type Renderer = {
  clearPracticeKey(state:State):void
  triggerMouseClick(state:State,skin:unknown,right:boolean):void
 }
-const props=defineProps<{pose:Pose;x:number;y:number;skin:SkinChoice;paused:boolean;quiet:boolean;eco:boolean;cue?:TheatreCue["id"];cueRun:number;eventCue?:DemoEventId;portalIcon?:CanvasImageSource|null;wardrobe?:PetWardrobe;weatherScene?:WeatherPerformance;windowCue?:{event:WindowCue;started:number};nativeTyping?:boolean;practiceKey?:PracticeKey;keyActive?:boolean;pointer?:MouseBeat;keySerial?:number}>()
+const props=defineProps<{pose:Pose;x:number;y:number;skin:SkinChoice;paused:boolean;quiet:boolean;eco:boolean;cue?:TheatreCue["id"];cueRun:number;eventCue?:DemoEventId;portalIcon?:CanvasImageSource|null;wardrobe?:PetWardrobe;weatherScene?:WeatherPerformance;windowCue?:{event:WindowCue;started:number};dock?:CharacterDock|null;nativeTyping?:boolean;practiceKey?:PracticeKey;keyActive?:boolean;pointer?:MouseBeat;keySerial?:number}>()
 // undefined: manual preview; null: authorized event with generic prop.
 const portalSelected=()=>props.eventCue===APP_PORTAL.id&&props.portalIcon!==undefined
-let portalStart=performance.now()
+let portalStart=performance.now(),edgeStart=portalStart
 const node=ref<HTMLCanvasElement>()
 const reduced=window.matchMedia('(prefers-reduced-motion: reduce)')
 const api=window as unknown as {KuroRenderer:Renderer;KuroSpec:{resolveSkin(data:unknown):unknown}}
@@ -60,16 +62,16 @@ function weatherComposite(main:CanvasRenderingContext2D,w:NonNullable<ReturnType
  if(!catCtx||!catLayer)return
  if(catLayer.width!==width)catLayer.width=width
  if(catLayer.height!==height)catLayer.height=height
- const {id,intensity}=w.scene
+ const {id,intensity,isDay}=w.scene
  const {t}=w
  const pose=weatherFairPose(id,t,intensity)??weatherRainPose(id,t,intensity)??weatherSnowPose(id,t,intensity)
  const options={kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,hideDesk:true}
  renderer.drawScene(catCtx,skin,{...state,bodySquash:1,leftPawActive:false,rightPawActive:false,...pose},options)
  main.save();main.setTransform(1,0,0,1,0,0);main.clearRect(0,0,width,height)
  const draw=(layer:'back'|'front')=>{
-  if(drawWeatherFair(main,id,t,width,height,layer,intensity))return
-  if(drawWeatherRain(main,id,t,width,height,layer,intensity))return
-  drawWeatherSnow(main,id,t,width,height,layer,intensity)
+  if(drawWeatherFair(main,id,t,width,height,layer,intensity,isDay))return
+  if(drawWeatherRain(main,id,t,width,height,layer,intensity,isDay))return
+  drawWeatherSnow(main,id,t,width,height,layer,intensity,isDay)
  }
  draw('back');main.drawImage(catLayer,0,0);draw('front');main.restore()
 }
@@ -134,15 +136,27 @@ function draw(now:number,first=false){
  renderer.stepPhysicsExtras(state,skin,props.pose==='type'?'typing':'idle',dt)
  if(story){
   state.lieIntensity=q.lie;state.earTwitch=q.ears;state.tailFlickX=q.tail*Math.sin(t*16)*27;state.tailFlickY=q.tail*Math.sin(t*16+.8)*20
-  if(event&&!useUpstreamTyping&&q.paw>0){state.leftPawActive=q.paw>.04;const side=event==="click"?57:event==="copy"?-34:event==="paste"?38:0;state.leftPaw={x:164+side*q.paw,y:235+((event==="copy"?-44:-3)*q.paw)}}
+  if((scene||event&&!useUpstreamTyping)&&q.paw===0){state.leftPawActive=false;state.leftPaw={x:164,y:235}}
+  if(event&&!useUpstreamTyping&&q.paw>0){
+   const side=event==='click'?renderer.MOUSE_BASE.x-164:event==='copy'?-34:event==='paste'?38:event==='download'||event==='save'?32:0
+   const depth=event==='click'?renderer.MOUSE_BASE.y-246:event==='copy'?-44:-3
+   state.leftPawActive=q.paw>.04
+   state.leftPaw={x:164+side*q.paw,y:235+depth*q.paw}
+  }
   if(scene&&q.paw>0){const reach=q.paw;state.leftPawActive=reach>.05;state.leftPaw={x:164+(props.cue==="fish"?45:props.cue==="turnPage"?39:-37)*reach,y:235-22*reach}}
+  if(props.cue==='eatFish'){
+   // The paw pads brace against the rim rather than drifting below the plate with the shoulders.
+   const brace=Math.max(0,Math.min(1,q.lie/.25))
+   state.leftPawActive=state.rightPawActive=brace>.05
+   state.leftPaw={x:164-28*brace,y:235+11*brace}
+   state.rightPaw={x:204+20*brace,y:235+11*brace}
+  }
   if(props.cue==="groom"||props.cue==="pounce"||props.cue==="stretch"||props.cue==="yawn"){
    const a=Math.max(q.paw,q.both);state.leftPawActive=a>.05;state.rightPawActive=q.both>.05;state.leftPaw={x:164+(props.cue==="groom"?4:-27)*a,y:235-(props.cue==="groom"?72:27)*a+q.paw*Math.sin(t*15)*7};state.rightPaw={x:204+37*q.both,y:235-25*q.both}
   }
  }
- if(q.mouth>0)state.yawnAmount=q.mouth
- if(q.stare>0)state.pupilScale=1+q.stare*.67
- if(props.cue==='eatFish'){const m=fishMeal(still?1.6:t);state.yawnAmount=Math.max(.25*m.opening,.26*m.chew)}
+ const meal=props.cue==='eatFish'?fishMeal(still?1.6:t):null
+ const theatreMouth=meal?Math.max(.25*meal.opening,.26*meal.chew):q.mouth
  const weather=weatherProgress(now,still)
  if(weather){weatherComposite(ctx,weather,skin);if(!still)frame=requestAnimationFrame(drawFrame);else frame=0;return}
  const desk=deskVisibility({
@@ -153,13 +167,20 @@ function draw(now:number,first=false){
  const liveMouse=pointer?animateMouse(pointer,now,dt,still,renderer.MOUSE_BASE,renderer.LEFT_PAW_REST,mouseOffset):undefined
  mouseOffset=liveMouse?{x:liveMouse.mouseOffsetX,y:liveMouse.mouseOffsetY}:{x:0,y:0}
  let rendered=state
- if(portal)rendered={...state,...portal.cat}
- else if(windowPose)rendered={...state,...windowPose.cat}
+ if(portal)rendered=blendMotionLayer(state,portal.cat,portal.weight)
+ else if(windowPose)rendered=blendMotionLayer(state,windowPose.cat,windowPose.weight)
  else if(liveMouse){
    const {attention:_,headNod,earTwitch,pupilBoost,...mousePose}=liveMouse
    rendered={...state,...mousePose,headOffsetY:val('headOffsetY')+headNod,
      earTwitch:val('earTwitch')+earTwitch,pupilScale:Math.max(1,val('pupilScale'))+pupilBoost}
+ }else if(!story&&!props.quiet&&!props.keyActive&&!['sleep','drowsy','wake','type'].includes(props.pose)){
+   const edgePose=edgeCharacterPose(props.dock,Math.max(0,now-edgeStart),still)
+   if(edgePose)rendered={...state,...edgePose}
  }
+ if(!portal&&!windowPose&&!liveMouse&&(theatreMouth>0||q.stare>0)){
+   rendered={...rendered,...(theatreMouth>0?{yawnAmount:theatreMouth}:{}),...(q.stare>0?{pupilScale:1+q.stare*.67}:{})}
+ }
+ if(event==='click'&&!liveMouse&&linkBeat(still?1.4:t).stage==='activate')rendered={...rendered,mousePressLeft:Math.max(0,q.paw)}
  const anchor=renderer.drawScene(ctx,skin,rendered,{kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,...desk})
  if(windowPose)drawWindowProp(ctx,windowPose)
  if(node.value){if(windowPose)node.value.dataset.windowStage=windowPose.stage;else delete node.value.dataset.windowStage}
@@ -185,6 +206,10 @@ watch(()=>[props.pose,props.cueRun,props.eventCue,props.cue],()=>{
  portalStart=props.paused||props.quiet?-Infinity:performance.now()
  elapsed=0;pattern=-1;state.leftPawActive=false;state.rightPawActive=false;state.leftPaw={x:164,y:235};state.rightPaw={x:204,y:235};state.lieIntensity=0;state.earTwitch=0;state.tailFlickX=0;state.tailFlickY=0;if(!frame&&ctx&&!props.paused)draw(performance.now(),true)})
 watch(()=>[props.skin,props.paused,props.quiet],reset)
+watch(()=>[props.dock?.side,props.dock?.phase],()=>{
+ edgeStart=performance.now()
+ if(!frame&&ctx&&!props.paused)draw(edgeStart,true)
+})
 watch(()=>props.practiceKey,(key,previous)=>{if(previous&&!key&&state)renderer.clearPracticeKey(state)})
 watch(()=>[props.wardrobe,props.keySerial,props.weatherScene?.serial,props.windowCue,props.pointer,props.keyActive,props.practiceKey],()=>{if(!frame&&ctx&&!props.paused)draw(performance.now(),true)})
 onUnmounted(()=>{if(frame)cancelAnimationFrame(frame); reduced.removeEventListener('change',reset)})

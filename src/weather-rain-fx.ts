@@ -1,5 +1,6 @@
 // Weather theatre in the original KuroCat 360 × 320 rig. All time is cue progress.
 // Draw back, then the one hideDesk renderer frame using weatherRainPose, then front.
+import {drawNightAir} from './weather-fair-fx.ts'
 type C = CanvasRenderingContext2D
 type Pt = { x: number; y: number }
 const scenes = new Set(['fog','rime-fog','drizzle','light-rain','rain','heavy-rain',
@@ -21,6 +22,7 @@ function between(a: Pt, b: Pt, f: number): Pt {
 const bootHit = .36
 const dripHit = .30
 const rimRelease = .12
+const rimDrops = [.50,.69,.83]
 const tapHit = .57
 const wipe = (t: number) => ease(t,.38,.55)
 const forecastGrip = (t: number) => point(151-33*ease(t,.30,.62),229-10*pulse(t,.30,.42,.50,.62))
@@ -45,7 +47,7 @@ export function weatherRainPose(id: string, t: number, intensity='moderate') {
   t = unit(t)
   const p = {
     bodyShiftX:0,bodyTilt:0,headYaw:0,headPitch:0,headOffsetY:0,headTilt:0,
-    eyeGazeX:0,eyeGazeY:0,blinkProgress:0,earFold:0,earTwitch:0,
+    eyeGazeX:0,eyeGazeY:0,pupilScale:1,blinkProgress:0,earFold:0,earTwitch:0,
     tailFlickX:0,tailFlickY:0,leftPaw:point(164,235),rightPaw:point(204,235),
     leftPawActive:false,rightPawActive:false
   }
@@ -71,11 +73,12 @@ export function weatherRainPose(id: string, t: number, intensity='moderate') {
       look(-.78,.36)
       p.bodyShiftX=-12*lean; p.bodyTilt=-.09*lean; p.headOffsetY=7*lean
       const warm=cold ? beat(.55,.66,.80,.93) : 0
-      left(between(point(156-45*wipe(t),157-6*wipe(t)),point(177,190),warm),
+      left(between(point(147-45*wipe(t),169-6*wipe(t)),point(177,190),warm),
         beat(.27,.38,cold?.80:.57,cold?.93:.76))
       right(point(191,190),warm)
       p.headTilt=-.11*lean+.13*warm
-      p.blinkProgress=.77*warm; p.earFold=.48*warm
+      p.blinkProgress=.48*beat(.17,.25,.28,.37)+.77*warm; p.earFold=.48*warm
+      p.pupilScale+=.22*beat(.4,.51,.57,.66)
       p.tailFlickY=-14*beat(.58,.73,.8,.98)
       break
     }
@@ -101,6 +104,8 @@ export function weatherRainPose(id: string, t: number, intensity='moderate') {
       const pass=skirtPuddle(t)
       p.bodyShiftX=22*pass
       p.bodyTilt=.085*pass; p.headTilt=.12*pass
+      p.blinkProgress=.59*beat(.36,.39,.41,.46)
+      p.earTwitch=2.3*beat(.49,.53,.55,.62)-1.6*beat(.68,.72,.74,.8)
       left(umbrellaGrip(id,t),beat(.12,.24,.85,.98))
       right(point(204+22*pass,235-16*beat(.46,.57,.59,.70)),beat(.43,.48,.69,.74))
       p.tailFlickX=-21*beat(.56,.73,.76,.89)+10*beat(.80,.89,.9,.99)
@@ -117,6 +122,8 @@ export function weatherRainPose(id: string, t: number, intensity='moderate') {
       p.headOffsetY=12*beat(bootHit,.43,.65,.81)
       p.headTilt=-.19*beat(.4,.53,.70,.88)
       p.blinkProgress=.80*beat(.36,.39,.41,.44)
+      p.earTwitch=-2.2*beat(.38,.42,.44,.52)
+      p.pupilScale+=.21*beat(.44,.51,.64,.77)
       p.tailFlickY=-22*beat(.35,.47,.60,.83)
       break
     }
@@ -146,7 +153,7 @@ export function weatherRainPose(id: string, t: number, intensity='moderate') {
       p.bodyShiftX=-21*peek+9*weight(intensity)*recoil; p.bodyTilt=-.16*peek+.08*recoil
       p.headOffsetY=-4*peek+11*recoil
       p.headTilt=-.2*peek; p.blinkProgress=beat(.53,.57,.62,.69)
-      p.earFold=.72*recoil; p.tailFlickY=-17*beat(.57,.65,.71,.89)
+      p.earFold=.72*recoil; p.pupilScale+=.3*peek; p.tailFlickY=-17*beat(.57,.65,.71,.89)
       break
     }
     case 'freezing-drizzle':
@@ -158,6 +165,8 @@ export function weatherRainPose(id: string, t: number, intensity='moderate') {
       left(point(134-24*weight(intensity)*slip,235-13*beat(.62,.68,.73,.80)),beat(.30,.44,.62,.80))
       p.leftPaw.y-=16*beat(.30,.36,.37,.44)
       p.bodyTilt=-.11*brace; p.headOffsetY=12*brace
+      p.pupilScale+=.41*slip
+      p.blinkProgress=.66*beat(.61,.66,.69,.76)
       p.earFold=.6*brace; p.tailFlickX=28*beat(.46,.54,.64,.83)
       p.tailFlickY=-23*beat(.48,.56,.68,.88)
       break
@@ -246,9 +255,10 @@ function curtain(c:C,t:number,count:number,edge:number,speed:number) {
     // Use independent x, y and velocity sequences. Correlated offsets form diagonal bands.
     const u=(t*speed*(.9+((i*19+7)%31)/105)+((i*i*29+i*17+5)%101)/101)%1
     const x=31+(edge-24)*(n/97)-15*u,y=25+233*u
-    const len=7+(n%8)+(speed>8?6:0)
-    line(c,i%3?'rgba(70,145,184,.69)':'rgba(147,210,236,.91)',i%3?1.65:2.65,
+    const len=8+(n%8)+(speed>8?6:0)
+    line(c,i%3?'rgba(53,123,171,.81)':'rgba(118,190,226,.95)',i%3?1.95:2.85,
       x,y,x-len*.085,y+len)
+    if(i%7===0)bead(c,x-len*.085,y+len,2.55,true)
   }
   c.restore()
 }
@@ -265,6 +275,13 @@ function fog(c:C,t:number,cold:boolean,front:boolean) {
     c.beginPath();c.roundRect(63,71,107,144,11)
     c.fillStyle='rgba(156,195,208,.24)'; c.strokeStyle='#8cabb7'
     c.lineWidth=3;c.fill();c.stroke()
+    c.save();c.clip()
+    for(let i=0;i<3;i++){
+      const x=86+i*18+16*Math.sin(5*t+i),y=121+27*i
+      line(c,'#acc5cf8c',11,x-38,y+1,x+35,y+1)
+      line(c,'#f3fcffcf',7,x-38,y,x+35,y)
+    }
+    c.restore()
     line(c,'#ecfaff',2.8,76,109,95,85)
     line(c,'#ecfaff',1.8,82,115,92,102)
     line(c,'#7799a4',6,57,216,177,216)
@@ -276,17 +293,17 @@ function fog(c:C,t:number,cold:boolean,front:boolean) {
     // Remove only the mist layer, not pixels on the shared cat canvas.
     const clear=17*trail*(1-ease(t,.60,.83))
     if(clear>.05){
-      c.translate(156,157);c.rotate(.132)
+      c.translate(147,169);c.rotate(.132)
       c.beginPath();c.rect(-115,-120,200,210)
       c.roundRect(-45*trail-clear/2,-clear/2,45*trail+clear,clear,clear/2)
-      c.clip('evenodd');c.rotate(-.132);c.translate(-156,-157)
+      c.clip('evenodd');c.rotate(-.132);c.translate(-147,-169)
     }
     const r=33*breath
-    const g=c.createRadialGradient(135,153,0,135,153,r)
+    const g=c.createRadialGradient(124,166,0,124,166,r)
     g.addColorStop(0,'rgba(245,255,255,.94)')
     g.addColorStop(.69,'rgba(212,238,246,.86)')
     g.addColorStop(1,'rgba(171,209,230,0)')
-    oval(c,135,153,r,r,g)
+    oval(c,124,166,r,r,g)
     c.restore()
   }
   if(!cold)return
@@ -302,9 +319,19 @@ function fog(c:C,t:number,cold:boolean,front:boolean) {
     c.restore()
   }
 }
+function runoff(c:C,t:number,x:number,y:number,count:number,gutter=false) {
+  for(let i=0;i<count;i++){
+    const v=(t*(3+i*.13)+.32-.27*(i%2))%1
+    const u=phase(v,.34,1)
+    const dx=gutter?14+14*i:14*i
+    bead(c,x-dx*(gutter?u:1),y+4+(239-y-4)*u*u,1.3+3*ease(v,0,.34),true)
+    ripple(c,x-dx,243,v/.38,10)
+  }
+}
 function drizzle(c:C,t:number,front:boolean,k:number) {
   if(!front) {
-    eave(c,120,199); pool(c,120,29*k)
+    eave(c,72,199); pool(c,105,38*k)
+    runoff(c,t,104,54,k<1?1:k>1?3:2)
     ripple(c,120,243,(t-.04)/.18,20)
     return
   }
@@ -320,6 +347,16 @@ function ice(c:C,t:number,large:boolean,front:boolean,k:number) {
     falling(c,t,.04,.20,126,49,238,5*k)
     if(large)falling(c,t,.12,.26,112,74,238,4.6*k)
     return
+  }
+  // Fine rain remains visible beyond the first drops freezing at the paw.
+  const count=(large?5:2)+(k>1?3:0)
+  for(let i=0;i<count;i++){
+    const u=(i*.397+t*(3.2+.27*(i%3)))%1
+    const x=93+((i*23)%36)-8*u,y=42+195*u
+    c.save();c.globalAlpha*=pulse(u,0,.08,.86,1)
+    if(large)line(c,'#6597be',1.8,x+1,y-12,x,y)
+    bead(c,x,y,large?3.4:2.6,true)
+    c.restore()
   }
   const spread=ease(t,.2,.34)
   if(!spread)return
@@ -346,7 +383,7 @@ function boot(c:C,paw:Pt,side:number) {
 }
 function boots(c:C,t:number,front:boolean) {
   if(!front){
-    curtain(c,t,24,293,6);pool(c,124,52)
+    curtain(c,t,36,304,6);pool(c,124,52)
     ripple(c,124,243,(t-bootHit)/.35,49)
     return
   }
@@ -362,7 +399,8 @@ function canopy(c:C,id:string,t:number,open:number) {
   const center=grip.x-10+59*open*open, top=18+(grip.y-125)*(1-open)**3
   const radius=11+81*open, height=45+33*(1-open)**2
   const edge=top+height
-  line(c,ink,3.7,center,top-5,grip.x,grip.y)
+  // Anchor at the left spoke, clear of the pupil even while opening.
+  line(c,ink,3.7,center-44*open,edge-5,grip.x,grip.y)
   c.beginPath();c.moveTo(grip.x,grip.y)
   c.bezierCurveTo(grip.x-3,grip.y+11,grip.x-14,grip.y+8,grip.x-13,grip.y)
   c.strokeStyle='#86596e';c.lineWidth=4;c.stroke()
@@ -384,11 +422,15 @@ function canopy(c:C,id:string,t:number,open:number) {
   if(open<.45)line(c,ink,4,center-radius*.72,edge-26,center+radius*.72,edge-25)
   oval(c,center,top-2,3.7,3,ink)
   if(id==='light-rain'){
-    for(let i=0;i<5;i++){
+    for(let i=0;i<4;i++){
       const u=ease(t,.39+.024*i,.46+.024*i)
       if(!u)continue
-      const s=(i-2)*.44
+      const s=(i-1)*.44
       bead(c,center+s*radius*u,top+u*(18+25*s*s),3*u)
+    }
+    for(const release of rimDrops){
+      const u=phase(t,release-.11,release)
+      if(u>0&&u<1)bead(c,center-radius*(.45+.55*u),top+(edge-top)*(.25+.75*u*u),3.9*ease(u,0,.5))
     }
   }
 }
@@ -415,14 +457,24 @@ function lightRain(c:C,t:number,front:boolean) {
     // Rain may pass behind the closed parasol, never below its deployed canopy.
     const center=umbrellaGrip('light-rain',t).x-10+59*open*open
     c.beginPath();c.rect(0,0,360,320);c.rect(center-92*open,49,184*open,197);c.clip('evenodd')
-    curtain(c,t,33,318,5);c.restore()
+    curtain(c,t,29,318,5);c.restore()
     pool(c,104,35); ripple(c,95,243,(t-.03)/.24,21)
-  }else canopy(c,'light-rain',t,open)
+  }else{
+    canopy(c,'light-rain',t,open)
+    // Lock the x at release: once airborne, a bead cannot follow the moving umbrella.
+    for(const release of rimDrops){
+      if(t<release)continue
+      const x=umbrellaGrip('light-rain',release).x-43
+      falling(c,t,release,release+.125,x,65,239,3.9)
+      ripple(c,x,243,(t-release-.125)/.15,18)
+    }
+  }
 }
 function shelter(c:C,t:number,id:string,front:boolean,k:number) {
   const heavy=id==='heavy-rain', strong=id==='violent-showers'
-  const edge=heavy?106:119
-  const strength=heavy?1:1-ease(t,.17,.26)+ease(t,.51,.56)
+  const edge=heavy?106:95
+  const restart=k<1?.54:strong?.49:.51
+  const strength=heavy?1:1-ease(t,.17,.26)+ease(t,restart,restart+.05)
   if(!front){
     if(strength>0){
       c.save();c.globalAlpha*=strength
@@ -433,6 +485,8 @@ function shelter(c:C,t:number,id:string,front:boolean,k:number) {
     line(c,'#a7c8c8',2,257,57,257,230)
     eave(c,edge,275)
     pool(c,74,43)
+    // The rain column pauses while the cat peeks; water still runs off the roof.
+    runoff(c,t,edge,54,strong?3:heavy||k===1?2:1,true)
     return
   }
   if(strength>0){
@@ -497,7 +551,7 @@ function clears(c:C,t:number,front:boolean) {
   }
 }
 
-export function drawWeatherRain(ctx:CanvasRenderingContext2D,id:string,t:number,w:number,h:number,layer:'back'|'front',intensity='moderate'):boolean {
+export function drawWeatherRain(ctx:CanvasRenderingContext2D,id:string,t:number,w:number,h:number,layer:'back'|'front',intensity='moderate',isDay?:boolean|null):boolean {
   if(!scenes.has(id))return false
   t=unit(t)
   if(t>=1)return true
@@ -505,7 +559,8 @@ export function drawWeatherRain(ctx:CanvasRenderingContext2D,id:string,t:number,
   ctx.save()
   try {
     ctx.scale(w/360,h/320);ctx.lineJoin='round';ctx.lineCap='round'
-    ctx.globalAlpha*=1-ease(t,.93,1)
+    ctx.globalAlpha*=pulse(t,0,.06,.93,1)
+    if(!front&&isDay===false&&id!=='forecast-rain')drawNightAir(ctx)
     switch(id){
       case 'fog':case 'rime-fog':fog(ctx,t,id==='rime-fog',front);break
       case 'drizzle':drizzle(ctx,t,front,k);break

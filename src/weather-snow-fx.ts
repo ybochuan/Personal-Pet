@@ -1,4 +1,5 @@
 /** Pure normalized-time effects for the 360×320 KuroCat stage. No clock or retained particles. */
+import {drawNightAir} from './weather-fair-fx.ts'
 type Ctx = CanvasRenderingContext2D
 type Layer = 'back' | 'front'
 const scenes = new Set(['light-snow','snow','heavy-snow','snow-grains','snow-showers',
@@ -21,8 +22,9 @@ function storm(t:number,severe:boolean){
 }
 
 /** Spread over the native state immediately before drawScene; active paw targets are absolute. */
-export function weatherSnowPose(id:string,t:number,_intensity?:string) {
+export function weatherSnowPose(id:string,t:number,intensity?:string) {
   if(!scenes.has(id))return undefined
+  const heavy=intensity==='heavy'
   const p={bodyShiftX:0,bodyTilt:0,bodySquash:1,headTilt:0,headYaw:0,headPitch:0,headOffsetY:0,
     earFold:0,earTwitch:0,eyeGazeX:0,eyeGazeY:0,pupilScale:1,blinkProgress:0,yawnAmount:0,
     tailFlickX:0,tailFlickY:0,leftPawActive:false,rightPawActive:false,
@@ -40,6 +42,8 @@ export function weatherSnowPose(id:string,t:number,_intensity?:string) {
       p.headYaw=-.67*beat(.07,.18,.75,.95)
       p.headPitch=(-.55+1.04*ease(t,.15,.47))*beat(.07,.18,.75,.95)
       p.headTilt=-.12*watch
+      p.pupilScale+=.35*beat(.25,.39,.55,.66)
+      p.blinkProgress=.86*beat(.58,.63,.65,.72)
       p.earTwitch=beat(.73,.76,.78,.82)-.55*beat(.81,.84,.85,.89)
       paw(reach,127,189)
       break
@@ -56,6 +60,11 @@ export function weatherSnowPose(id:string,t:number,_intensity?:string) {
       p.eyeGazeY=.76*beat(.03,.12,.84,.94)
       p.headYaw=-.86*turn-.21*walk
       p.headTilt=-.21*turn
+      if(id==='snow-showers'){
+        const gust=beat(.48,.57,.72,.88)
+        p.earFold=(heavy?.63:.28)*gust
+        p.blinkProgress=(heavy?.86:.46)*beat(.55,.59,.63,.7)
+      }else p.earTwitch=1.8*beat(.57,.66,.72,.84)
       p.headPitch=.38*walk+.52*turn
       p.tailFlickX=17*turn
       p.tailFlickY=-22*beat(.62,.74,.81,.96)
@@ -68,6 +77,8 @@ export function weatherSnowPose(id:string,t:number,_intensity?:string) {
     case 'heavy-snow': {
       const dig=beat(.01,.1,.29,.48),peek=beat(.29,.45,.74,.91)
       p.headOffsetY=20*dig-7*peek
+      p.blinkProgress=.89*dig
+      p.pupilScale+=.32*peek
       p.earTwitch=beat(.12,.15,.16,.22)-.68*beat(.17,.21,.22,.25)
       p.headTilt=-.15*beat(.23,.32,.41,.57)
       p.headYaw=-.34*peek
@@ -111,6 +122,9 @@ export function weatherSnowPose(id:string,t:number,_intensity?:string) {
       p.headTilt=.1*watch
       p.eyeGazeY=.68*beat(.14,.23,.275,.38)-.19*beat(.38,.56,.73,.9)
       p.blinkProgress=beat(.235,.26,.27,.32)
+      p.earFold=heavy?.51*beat(.13,.18,.24,.37):0
+      p.earTwitch=1.9*beat(.33,.36,.39,.46)
+      p.pupilScale+=(heavy?.34:.18)*watch
       paw(beat(.2,.35,.8,.96),pane(t),188+36*ease(t,.53,.64))
       break
     }
@@ -172,7 +186,7 @@ function flake(c:Ctx,x:number,y:number,r:number,angle:number,hero=false){
       c.lineTo(dx*.76+dy*.26,dy*.76-dx*.26)
     }
   }
-  c.lineWidth=hero?4.3:2.6;c.strokeStyle=hero?'#5b91b8':'#76afce99';c.stroke()
+  c.lineWidth=hero?4.3:3.15;c.strokeStyle=hero?'#5b91b8':'#5795b9cf';c.stroke()
   c.lineWidth=hero?2.3:1.35;c.strokeStyle='#fdffff';c.stroke()
   c.restore()
 }
@@ -187,10 +201,10 @@ function snowfall(c:Ctx,t:number,layer:Layer,density:number,wind=0) {
     const edge=front?ease(Math.abs(x-178),67,85):1
     if(!edge)continue
     c.save(); fade(c,(front?.94:.79)*hold(v,0,.1,.81,1)*edge)
-    if(i%3===0)flake(c,x,y,(front?4:2.4)+(i%2),i+t*2)
+    if(i%3===0)flake(c,x,y,(front?5:3.3)+(i%2),i+t*2)
     else{
       const r=front?2.7:1.25+(i%3)*.41
-      oval(c,x,y,r+.7,r+.7,'#8dbddd9e')
+      oval(c,x,y,r+1,r+1,'#659dc0b5')
       oval(c,x,y-.4,r,r,'#f9fdff')
     }
     c.restore()
@@ -198,6 +212,15 @@ function snowfall(c:Ctx,t:number,layer:Layer,density:number,wind=0) {
 }
 function catchFlake(c:Ctx,t:number){
   const v=Math.min(1,t/.45),melt=ease(t,.58,.68)
+  // The crystal condenses into a bead while the paw is still underneath.
+  if(melt>0&&t<.76){
+    const paw=weatherSnowPose('light-snow',t)!.leftPaw
+    c.save();fade(c,melt*(1-ease(t,.7,.76)))
+    oval(c,paw.x,paw.y-7,4.3,3.4,'#568ab5')
+    oval(c,paw.x,paw.y-8,3.3,2.5,'#d1f4ff')
+    oval(c,paw.x-1,paw.y-9,1,1,'white')
+    c.restore()
+  }
   if(melt===1)return
   const x=127+6*(1-v)+16*Math.sin(v*3*Math.PI)*(1-v)
   const y=36+143*v+5*melt
@@ -216,12 +239,12 @@ function snowFloor(c:Ctx) {
   oval(c,172,248,114,12,'#edf9ff')
   oval(c,178,242,64,5,'#bdd9ed')
 }
-function printSteps(c:Ctx,t:number,shower:boolean){
+function printSteps(c:Ctx,t:number,shower:boolean,heavy:boolean){
   for(const [i,step] of steps.entries()){
     const {x,y,at}=step
     if(t<=at)continue
     const press=ease(t,at,at+.026)
-    const cover=shower?ease(t,.56+.07*i,.75+.07*i):0
+    const cover=shower?ease(t,.56+.07*i,(heavy?.71:.79)+.07*i):0
     c.save();c.translate(x,y)
     // A moving, hard snow edge covers the marks left to right; no alpha crossfade.
     c.beginPath();c.rect(-13+26*cover,-13,28,26);c.clip()
@@ -371,11 +394,11 @@ function thunderBack(c:Ctx,t:number,severe:boolean){
   rain(c,t,44,68,273,172,severe?48:36)
   // Single small, slow-edged flash confined to the left cloud. No audio or screen wash.
   const strength=hold(s,.09,.25,.4,.75)
-  if(strength>0){
-    c.save();fade(c,strength)
-    shape(c,[91,60,79,87,88,84,78,107,104,74,94,78,102,60],'#ffdc79','#a97e4f')
-    c.restore()
-  }
+  // Retain a quiet, static bolt after the pulse, including at the reduced-motion peek.
+  c.save();fade(c,.76+.24*strength)
+  if(strength>0){c.save();fade(c,strength);oval(c,90,83,21,25,'#ffd47455');c.restore()}
+  shape(c,[91,60,79,87,88,84,78,107,104,74,94,78,102,60],'#ffdc79','#a97e4f')
+  c.restore()
   c.beginPath();c.moveTo(63,71)
   c.bezierCurveTo(42,71,46,49,64,49)
   c.bezierCurveTo(68,29,91,26,99,41)
@@ -433,13 +456,14 @@ function box(c:Ctx,t:number,severe:boolean){
 }
 
 // Each faceted hailstone has a single descent, exactly two damped arcs and then rolls away.
-function ice(c:Ctx,u:number,x:number){
+function ice(c:Ctx,u:number,x:number,heavy:boolean){
   if(u<-.205||u>.29)return
   const arc=(v:number)=>4*v*(1-v)
   const lift=u<0?-789*u:u<.12?26*arc(u/.12):u<.2?10*arc((u-.12)/.08):0
   const dx=u<0?-66*u:88*u
   c.save();c.translate(x+dx,219-lift);fade(c,hold(u,-.205,-.17,.218,.29))
   c.rotate(u*14)
+  if(heavy)c.scale(1.34,1.34)
   shape(c,[-5,-2,-1,-5,4,-3,5,2,1,5,-4,3],'#f4feff','#46789b',1.35)
   shape(c,[-4,2,1,0,4,-2,4,2,1,4],'#92c5e5')
   path(c,[-2,-2,0,-3],'white',1.2)
@@ -454,17 +478,17 @@ function ice(c:Ctx,u:number,x:number){
     c.restore()
   }
 }
-function windowScene(c:Ctx,t:number,heavy:boolean){
+function windowScene(c:Ctx,t:number,heavy:boolean,night:boolean){
   const frame='#506b80'
   rect(c,31,47,126,188,10,'#bad8ed',frame)
   c.save()
   c.beginPath();c.roundRect(37,53,114,173,6);c.clip()
   const sky=c.createLinearGradient(0,50,0,224)
-  sky.addColorStop(0,'#6895b2');sky.addColorStop(1,'#bedcef')
+  sky.addColorStop(0,night?'#414e78':'#6895b2');sky.addColorStop(1,night?'#788ba7':'#bedcef')
   c.fillStyle=sky;c.fillRect(37,52,114,174)
   rain(c,t,42,53,103,163,17)
-  for(const [time,x] of [[.24,62],[.345,110],[.57,73],[.785,94]])ice(c,t-time,x)
-  if(heavy)for(const [time,x] of [[.18,107],[.32,47],[.49,120],[.71,51],[.89,113]])ice(c,t-time,x)
+  for(const [time,x] of [[.24,62],[.345,110],[.57,73],[.785,94]])ice(c,t-time,x,heavy)
+  if(heavy)for(const [time,x] of [[.18,107],[.32,47],[.49,120],[.71,51],[.89,113]])ice(c,t-time,x,heavy)
   // Only the exterior receives precipitation. The lens lies behind both sash and cat.
   const x=pane(t)
   c.fillStyle='#f0ffff15';c.fillRect(x,54,62,170)
@@ -483,7 +507,7 @@ function windowScene(c:Ctx,t:number,heavy:boolean){
 }
 
 /** Paint back → offscreen native KuroCat → front, all using the same elapsed fraction. */
-export function drawWeatherSnow(ctx:CanvasRenderingContext2D,id:string,t:number,w:number,h:number,layer:Layer,intensity?:string):boolean{
+export function drawWeatherSnow(ctx:CanvasRenderingContext2D,id:string,t:number,w:number,h:number,layer:Layer,intensity?:string,isDay?:boolean|null):boolean{
   if(!scenes.has(id))return false
   if(t>=1)return true
   ctx.save()
@@ -491,9 +515,10 @@ export function drawWeatherSnow(ctx:CanvasRenderingContext2D,id:string,t:number,
     ctx.scale(w/360,h/320)
     ctx.lineCap='round'
     ctx.lineJoin='round'
-    fade(ctx,1-ease(t,.89,1))
+    fade(ctx,hold(t,0,.06,.89,1))
     const front=layer==='front'
     const heavy=intensity==='heavy'
+    if(!front&&isDay===false&&id!=='forecast-snow')drawNightAir(ctx)
     switch(id){
       case 'light-snow':
         snowfall(ctx,t,layer,13)
@@ -505,7 +530,7 @@ export function drawWeatherSnow(ctx:CanvasRenderingContext2D,id:string,t:number,
         if(id==='snow-showers')snowfall(ctx,t,layer,heavy?46:29,heavy?73:40)
         else snowfall(ctx,t,layer,29)
         if(front){
-          printSteps(ctx,t,id==='snow-showers')
+          printSteps(ctx,t,id==='snow-showers',heavy)
           if(id==='snow-showers')squall(ctx,t,heavy)
         }
         break
@@ -520,7 +545,7 @@ export function drawWeatherSnow(ctx:CanvasRenderingContext2D,id:string,t:number,
         if(!front)mittens(ctx,t)
         break
       case 'hail':
-        if(!front)windowScene(ctx,t,heavy)
+        if(!front)windowScene(ctx,t,heavy,isDay===false)
         break
       default:
         if(front)box(ctx,t,id==='severe-thunder')

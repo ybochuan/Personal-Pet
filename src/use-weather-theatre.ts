@@ -3,7 +3,7 @@ import {mapWmo,stepWeatherTheatre,type WeatherIntensity,type WeatherSceneId,type
 import {weatherSource} from './live-weather'
 import type {LiveWeather} from './use-live-weather'
 
-export type WeatherPerformance={id:WeatherSceneId;code:WmoCode;intensity:WeatherIntensity;origin:'preview'|'live';label:string;serial:number;duration:number}
+export type WeatherPerformance={id:WeatherSceneId;code:WmoCode;intensity:WeatherIntensity;origin:'preview'|'live';label:string;serial:number;duration:number;isDay?:boolean|null}
 const durations:Partial<Record<WeatherSceneId,number>>={
  drizzle:3000,'light-rain':3600,rain:3400,'heavy-rain':4000,'rain-showers':3200,'violent-showers':3200,
  fog:3400,'rime-fog':3400,'freezing-drizzle':3500,'freezing-rain':3500,'forecast-rain':2600,'rain-clears':3400,
@@ -49,7 +49,7 @@ export function useWeatherTheatre(weather:LiveWeather,blocked:Readonly<Ref<boole
   }
   const scene=mapWmo(code,!night)
   if(!scene)return
-  play({...scene,code:code as WmoCode,origin:'preview',label:'剧场预览 · '+scene.label})
+  play({...scene,isDay:!night,code:code as WmoCode,origin:'preview',label:'剧场预览 · '+scene.label})
  }
  watch(weather.place,()=>{if(performance.value?.origin==='live')stop()})
  watch(blocked,off=>{if(off)stop()})

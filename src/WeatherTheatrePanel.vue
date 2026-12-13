@@ -13,7 +13,7 @@ const chosen=ref<number|string>(0),night=ref(false)
   <small class="alerts" data-weather-alert-unavailable>暂无可用预警数据</small>
   <div class="options">
    <label>天气 <select v-model.number="chosen" data-weather-preset><optgroup label="天气实况"><option v-for="code in WMO_CODES" :key="code" :value="code">{{mapWmo(code,true)?.label}}</option></optgroup><optgroup label="体感与转场"><option v-for="(item,key) in specialWeatherPresets" :key="key" :value="key">{{item.label}}</option></optgroup></select></label>
-   <label v-if="chosen===0||chosen===1"><input v-model="night" type="checkbox" /> 夜间</label>
+   <label v-if="typeof chosen==='number'"><input v-model="night" type="checkbox" /> 夜间</label>
    <button type="button" data-weather-play :disabled="muted" @click="emit('play',chosen,night)">播放</button>
   </div>
  </section>

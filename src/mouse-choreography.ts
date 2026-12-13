@@ -12,6 +12,9 @@ function ease(n:number){
   const v=clamp(n)
   return v*v*(3-2*v)
 }
+function pulse(t:number,start:number,peak:number,hold:number,end:number){
+  return ease((t-start)/(peak-start))*(1-ease((t-hold)/(end-hold)))
+}
 
 // Only the newest local pointer pose is needed. Never forward a trajectory to
 // another window, keep screen coordinates, or synthesize clicks.
@@ -31,40 +34,50 @@ export function mouseBeat(prev:MouseBeat|undefined,x:number,y:number,buttons:num
     buttons:buttons&3,left:edge(prev?.left,1),right:edge(prev?.right,2),perch}
 }
 
-function press(b:Button,now:number,still:boolean){
-  if(!Number.isFinite(b.down))return {depth:0,lift:0}
-  if(still)return {depth:Number(b.up===Infinity),lift:0}
-  // Retain short taps long enough to read even on the 12 fps eco clock.
-  const since=now-Math.max(b.up,b.down+134)
-  return {depth:ease((now-b.down)/50)*(1-ease(since/93)),
-    lift:since>0&&since<220?Math.sin(Math.PI*since/220)*2.45:0}
+const hoverReach=(elapsed:number)=>ease((elapsed-28)/172)
+function press(b:Button,start:number,now:number,still:boolean){
+  if(!Number.isFinite(b.down))return {reach:0,depth:0,lift:0}
+  if(still)return {reach:1,depth:Number(b.up===Infinity),lift:0}
+  // Reach the shell first, then keep the key down for a full 12 fps frame.
+  const travel=44*(1-hoverReach(b.down-start))
+  const contact=b.down+travel
+  const release=now-Math.max(b.up,contact+128)
+  return {reach:travel?ease((now-b.down)/travel):1,depth:ease((now-contact)/36)*(1-ease(release/80)),
+    lift:3.8*pulse(release,34,104,104,222)}
 }
 
 export function animateMouse(sample:MouseBeat,now:number,dt:number,still:boolean,
   base:Point,rest:Point,previous:Point){
   const age=sample.buttons?0:Math.max(0,now-sample.at)
-  const l=press(sample.left,now,still), r=press(sample.right,now,still)
+  const l=press(sample.left,sample.start,now,still), r=press(sample.right,sample.start,now,still)
   const depth=Math.max(l.depth,r.depth)
-  const easeIn=still?1:ease((now-sample.start-28)/172)
-  const reach=still?1:Math.max(easeIn,depth)*(1-ease((age-(mousePropMs-580))/265))
+  const easeIn=hoverReach(now-sample.start)
+  const reach=still?1:Math.max(easeIn,l.reach,r.reach)*(1-ease((age-(mousePropMs-580))/265))
   const fade=still?1:ease((now-sample.start)/95)*(1-ease((age-(mousePropMs-260))/260))
   // A little inertia without integrating position or changing canvas scale.
   const amount=still?1:1-Math.exp(-dt/.115)
   const x=previous.x+(sample.x*14-previous.x)*amount
   const y=previous.y+(sample.y*8-previous.y)*amount
   const tipX=base.x+x+3.9*(r.depth-l.depth)
-  const tipY=base.y+y-11+6.5*depth-Math.max(l.lift,r.lift)
+  const lift=Math.max(l.lift,r.lift)*(1-depth)
+  const tipY=base.y+y-11+6.5*depth-lift
+  // The perch anchors one listening ear and one nose dip, even across jitter.
   const dwell=now-(sample.perch?.at??now)
-  const sniff=!!sample.perch&&dwell>=620&&age<mousePropMs-380&&!depth
-  const glance=sniff?ease((dwell-620)/95)*(1-ease((age-700)/370)):0
-  const earBeat=sniff&&dwell<830?Math.sin(Math.PI*(dwell-620)/210):0
-  const attention=age>=mousePropMs?'rest':(r.depth>.02?'startled':(l.depth>.02?'tap':(sniff?'sniff':'watch')))
-  const side=sample.x<0?-1:1
+  const sniff=!still&&!!sample.perch&&dwell>=620&&age<mousePropMs-380&&!depth
+  const glance=sniff?ease((dwell-690)/92)*(1-ease((age-875)/195)):0
+  const nose=glance*(1.6*ease((dwell-745)/111)+2.7*pulse(dwell,745,843,875,1000))
+  const earBeat=sniff?pulse(dwell,620,705,730,830):0
+  // A button can stay depressed through a drag. Only its down edge startles.
+  const rightTime=now-sample.right.down
+  const flinch=pulse(rightTime,22,82,119,315)
+  const ears=1.6*pulse(rightTime,0,55,90,210)+1.3*earBeat
+  const attention=age>=mousePropMs?'rest':(!still&&flinch>.02?'startled':(l.depth>.02?'tap':(sniff?'sniff':'watch')))
+  const side=(sample.perch?.x??sample.x)<0?-1:1
   return {
     attention,
-    headNod:still?0:(2.4*l.depth-4.8*r.depth+3.6*glance),
-    earTwitch:still?0:side*(1.6*r.depth+1.3*earBeat),
-    pupilBoost:still?0:.18*glance,
+    headNod:still?0:(2.4*l.depth-.35*l.lift*(1-depth)-4.8*flinch+nose),
+    earTwitch:still||!ears?0:side*ears,
+    pupilBoost:still?0:.18*glance+.24*pulse(rightTime,44,118,195,380),
     mouseOffsetX:x,mouseOffsetY:y,mouseOpacity:fade,
     mousePress:depth,mousePressLeft:l.depth,mousePressRight:r.depth,
     leftPawActive:reach>.04,

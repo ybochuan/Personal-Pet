@@ -28,7 +28,7 @@ import {useWeatherTheatre} from './use-weather-theatre'
 import {APP_PORTAL,decodeForegroundIcon} from './app-portal'
 import {receiveSkin,type SkinChoice} from './role-pack'
 import LocalReadPanel from './LocalReadPanel.vue'
-import {kuroStories,storyGroups,type KuroStory,type StoryChoice} from './kuro-stories'
+import {previewStories as kuroStories,previewStoryGroups as storyGroups,storyFrame,type KuroStory,type StoryChoice} from './kuro-stories'
 import {theatreCues,expressionIds,demoEventPlans,demoGroups,demoLabels,demoLines,type LocalDemoEvent,type DemoEventId,type TheatreCue} from './kuro-motion'
 import {makeEvent} from '../integrations/mv3/event-v1.mjs'
 
@@ -228,7 +228,7 @@ const updateWeatherFullScreen=()=>{weatherFullScreen.value=!!document.fullscreen
 const weatherStage=useWeatherTheatre(
  liveWeather,
  computed(()=>quiet.value||hidden.value||weatherFullScreen.value||pet.value?.id!=='inkcat'),
- computed(()=>!!theatre.value||!!eventCue.value||demo.value||dragging.value||menu.value||partnerBusy.value||pose.value==='sleep'||pose.value==='type'),
+ computed(()=>!!windowMotion.value||!!theatre.value||!!eventCue.value||demo.value||dragging.value||menu.value||partnerBusy.value||pose.value==='sleep'||pose.value==='type'),
  !native||!panel.value,
 )
 function playWeather(code:number|string,night:boolean){
@@ -255,7 +255,7 @@ let ambientDue=performance.now()+18000, ambientIndex=0, lastHunt=-Infinity
 let pointerHistory:CatPointerSample[]=[]
 let unlisten:UnlistenFn|undefined
 function neutral() {gaze.value={x:0,y:0};near=false;pointerHistory=[]}
-function clearScene(){ windowMotion.value=undefined;contextPlaying.value=false;keyPulse.value=false;practiceTap.value=undefined;autoRunning.value=false;theatre.value=undefined;eventCue.value=undefined;portalIcon.value=undefined;clearTimeout(storyTimer);story.value=undefined;storyBeat.value="";storyQuestion.value=false;storyReply.value="";
+function clearScene(){ weatherStage.stop();if(native&&panel.value&&story.value)send('story-preview-stop');windowMotion.value=undefined;contextPlaying.value=false;keyPulse.value=false;practiceTap.value=undefined;autoRunning.value=false;theatre.value=undefined;eventCue.value=undefined;portalIcon.value=undefined;clearTimeout(storyTimer);story.value=undefined;storyBeat.value="";storyQuestion.value=false;storyReply.value="";
   line.value='';suggest.value=false;draft.value='';active.value=''
   gesture='idle';expires=0;demo.value=false;ambientDue=performance.now()+18000;neutral()
 }
@@ -349,14 +349,19 @@ function simulate(row:typeof events[number]){
 function playStory(item:KuroStory){
  if(quiet.value)return
  clearScene();lastInput=performance.now();story.value=item
+ if(native&&panel.value)send('story-preview',item.id)
  const pace=window.matchMedia('(prefers-reduced-motion: reduce)').matches?.58:1
  const step=(i:number)=>{
   if(story.value?.id!==item.id||quiet.value||hidden.value)return
   const row=item.steps[i]
-  if(!row){storyQuestion.value=true;storyBeat.value='等你回答';line.value='';eventCue.value=undefined;portalIcon.value=undefined;act('idle',1);return}
-  eventCue.value=row.cue;cueRun.value++;storyBeat.value=row.caption
-  const duration=Math.round(row.ms*pace)
-  act(demoEventPlans[row.cue].pose,duration+280)
+  if(!row){
+   if(native&&!panel.value){clearScene();update();return}
+   storyQuestion.value=true;storyBeat.value='等你回答';line.value='';theatre.value=undefined;eventCue.value=undefined;portalIcon.value=undefined;act('idle',1);return
+  }
+  const next=storyFrame(row)
+  eventCue.value=next.event;theatre.value=next.theatre;cueRun.value++;storyBeat.value=row.caption;line.value=row.caption
+  const duration=Math.round(next.ms*pace)
+  act(next.pose,duration+280)
   storyTimer=window.setTimeout(()=>step(i+1),duration)
  }
  step(0)
@@ -530,7 +535,7 @@ function canSampleContext(){
   return native&&!panel.value&&contextEnabled.value&&!hidden.value&&!quiet.value
 }
 function canPlayContext(){
-  return canSampleContext()&&!windowTucked.value&&!dock.value&&!keyPulse.value&&!cueBusy()&&!contextPlaying.value&&!autoRunning.value&&pose.value==='idle'
+  return canSampleContext()&&!windowTucked.value&&!dock.value&&!keyPulse.value&&!weatherStage.performance.value&&!cueBusy()&&!contextPlaying.value&&!autoRunning.value&&pose.value==='idle'
 }
 watch(canSampleContext,ready=>{
   if(!ready){contextVersion++;pendingForeground=undefined;setWindowTucked(false)}
@@ -681,8 +686,13 @@ function attachRoom(){
     }else if(!panel.value&&data.type==='busy'){
       partnerBusy.value=v===true
       if(partnerBusy.value)stopAutomatic()
+    }else if(!panel.value&&data.type==='story-preview-stop'){
+      if(story.value){clearScene();update()}
     }else if(!hidden.value&&!quiet.value){
-      if(data.type==='key-cue'&&(v==='typing'||v==='copy'||v==='paste'||v==='thinking'))playKeyCue(v)
+      if(!panel.value&&data.type==='story-preview'&&typeof v==='string'&&!windowTucked.value&&!dock.value){
+        const item=kuroStories.find(x=>x.id===v)
+        if(item)playStory(item)
+      }else if(data.type==='key-cue'&&(v==='typing'||v==='copy'||v==='paste'||v==='thinking'))playKeyCue(v)
       else if(data.type==='automatic'&&panel.value&&available.value){
         const q=theatreCues.find(x=>x.id===v);if(q)demonstrate(q,true)
       }else if(!panel.value&&data.type==='cue'){
@@ -697,7 +707,7 @@ function attachRoom(){
  }
  if(panel.value)send('ready')
 }
-function panelGone(){if(panel.value)send('busy',false)}
+function panelGone(){if(panel.value){send('busy',false);if(story.value)send('story-preview-stop')}}
 async function poll(id:number){
   if(hidden.value||!native||id!==epoch)return
   try {
@@ -821,7 +831,7 @@ onUnmounted(()=>{
         <div class="float" aria-live="polite"><span id="bubble" v-if="bubble">{{bubble}}</span></div>
         <button id="pet" :aria-label="'轻触'+pet.name" ref="target" :style="{translate:(offset[0]+dockShift)+'px '+offset[1]+'px'}" @pointerenter="peekPetEdge" @pointerleave="leaveDock" @pointerdown="begin" @pointermove="travel" @pointerup="end" @pointercancel="end" @lostpointercapture="end" @click="clickPet" @contextmenu.prevent="rightClick">
           <span class="shadow"></span>
-          <KuroCanvas v-if="pet.id==='inkcat'" :pose="pose" :x="gaze.x" :y="gaze.y" :skin="kuroSkin" @skin-fallback="kuroSkin='black'" :paused="hidden" :quiet="quiet" :eco="eco" :cue="theatre?.id" :cue-run="cueRun" :event-cue="eventCue" :portal-icon="portalIcon" :wardrobe="weatherLayer" :weather-scene="weatherStage.performance.value" :window-cue="windowMotion" :key-active="keyPulse" :pointer="pointer" :practice-key="practiceTap" :native-typing="keyPulse&&eventCue==='typing'" :key-serial="nativeKeySerial"/><img v-else draggable="false" :src="sprite" :alt="pet.name+' · '+labels[pose]">
+          <KuroCanvas v-if="pet.id==='inkcat'" :pose="pose" :x="gaze.x" :y="gaze.y" :skin="kuroSkin" @skin-fallback="kuroSkin='black'" :paused="hidden" :quiet="quiet" :eco="eco" :cue="theatre?.id" :cue-run="cueRun" :event-cue="eventCue" :portal-icon="portalIcon" :wardrobe="weatherLayer" :weather-scene="weatherStage.performance.value" :window-cue="windowMotion" :dock="dock" :key-active="keyPulse" :pointer="pointer" :practice-key="practiceTap" :native-typing="keyPulse&&eventCue==='typing'" :key-serial="nativeKeySerial"/><img v-else draggable="false" :src="sprite" :alt="pet.name+' · '+labels[pose]">
           <span v-if="pose==='sleep'&&!quiet" class="zz" aria-label="呼噜">z <sup>z</sup> <sup>Z</sup></span>
         </button>
       </div>
@@ -927,13 +937,7 @@ onUnmounted(()=>{
       </section>
     </div>
     <details class="story-drawer" id="kuro-stories">
-      <summary>情景对话 <span>Codex · B 站 · 工作与休息</span></summary>
-      <div class="story-board">
-        <section v-for="group in storyGroups" :key="group" class="story-group" :aria-label="group">
-          <h3>{{group}}</h3>
-          <button v-for="item in kuroStories.filter(s=>s.group===group)" :key="item.id" :data-story="item.id" :disabled="quiet" :aria-pressed="story?.id===item.id" @click="playStory(item)">{{item.title}}</button>
-        </section>
-      </div>
+      <summary>情景小剧场 <span>{{kuroStories.length}} 个手动预演</span></summary>
       <div v-if="story" class="story-note" aria-live="polite">
         <p v-if="!storyQuestion" role="status" class="story-beat">{{storyBeat}}</p>
         <template v-else>
@@ -942,7 +946,15 @@ onUnmounted(()=>{
         </template>
       </div>
       <p v-else-if="storyReply" class="story-note story-reply" aria-live="polite">{{storyReply}}</p>
-      <p v-else class="story-safe">手动播放预设，不读取 Codex 内容或真实网页，不会发送文字。</p>
+      <p v-else class="story-safe">以下均为手动预演，不读取应用内容，也不创建真实提醒。</p>
+      <div class="story-board">
+        <details v-for="group in storyGroups" :key="group" class="story-group" :open="group==='Codex'">
+          <summary>{{group}} <small>{{kuroStories.filter(s=>s.group===group).length}}</small></summary>
+          <div class="story-group-actions">
+            <button v-for="item in kuroStories.filter(s=>s.group===group)" :key="item.id" :data-story="item.id" :disabled="quiet" :aria-pressed="story?.id===item.id" @click="playStory(item)">{{item.title}}</button>
+          </div>
+        </details>
+      </div>
     </details>
     <div v-if="suggest" class="callout">准备一份提问草稿？
       <button id="prepare" @click="prepare('要点')">整理成要点<ArrowUpRight/></button>
@@ -961,6 +973,10 @@ onUnmounted(()=>{
 .key-practice{display:grid;gap:4px;margin-block:8px;padding:9px 11px;border:1px dashed var(--line,#b4c9c2);border-radius:8px;color:inherit}
 .key-practice:focus{outline:2px solid var(--accent,#578b7b);outline-offset:2px}
 .key-practice small{opacity:.78}
+.story-group{min-width:0;border:1px solid var(--line);border-radius:8px;align-self:start}
+.story-group summary{padding:7px 9px;cursor:pointer}
+.story-group summary small{opacity:.68;margin-inline-start:4px}
+.story-group-actions{padding:2px 8px 5px}
 main:not(.compact) .settings-layout{grid-template-columns:124px minmax(190px,.78fr) minmax(0,1.22fr)}
 .settings-content{min-width:0}.settings-content>section>h2{margin:0 0 14px}
 .settings-content>section:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:6px}
