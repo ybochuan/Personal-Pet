@@ -6,7 +6,7 @@ import {canDrag,clampPreview,dragTarget,petScale,savedPosition,type Point} from 
 import {idleRoamFrame,planIdleRoam,type IdleRoamFrame} from './idle-roam'
 
 /** Only the compact WebView owns native geometry. A separate settings preview never writes it. */
-export function usePetLayout(native:boolean, panel:boolean, target:Ref<HTMLButtonElement|undefined>, error:Ref<string>){
+export function usePetLayout(native:boolean, panel:boolean, target:Ref<HTMLButtonElement|undefined>, error:Ref<string>,allowDock=()=>true){
   const compact=native&&!panel
   const scale=ref(100),offset=ref<Point>([0,0]),dragging=ref(false),menu=ref(false)
   const positionKey=native?'lancompanion-compact-position':'lancompanion-preview-position'
@@ -157,7 +157,7 @@ export function usePetLayout(native:boolean, panel:boolean, target:Ref<HTMLButto
         if(disposed)break
         at=[x,y];dpi=multiplier
         if(job.dropFrom&&!pending&&!anchor){
-          const result=dockOnDrop(edgeBox(at,dpi,scale.value),monitors)
+          const result=dockOnDrop(edgeBox(at,dpi,scale.value),monitors,!allowDock())
           if(result){
             rememberFree(job.dropFrom);dock.value=result;write(key,result);fitDock(true);scheduleTopologyCheck()
           }else rememberFree(at)
@@ -220,7 +220,7 @@ export function usePetLayout(native:boolean, panel:boolean, target:Ref<HTMLButto
     stopIdleRoam();cancelGrab();menu.value=false;preventTap=false
     const start=compact?at:offset.value
     if(!start)return
-    anchor={id:e.pointerId,x:e.screenX,y:e.screenY,start,dpi:compact?dpi:1,points:[],onCat:e.currentTarget===target.value}
+    anchor={id:e.pointerId,x:e.screenX,y:e.screenY,start,dpi:compact?dpi:1,points:[],onCat:allowDock()&&e.currentTarget===target.value}
     if(compact)void refreshMonitors()
     ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
   }

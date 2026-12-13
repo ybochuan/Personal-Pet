@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod geometry;
+mod local_role;
 mod edge_dock_monitors;
 mod context;
 mod foreground_icons;
@@ -354,7 +355,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![idle_ms, window_control, compact_layout, edge_dock_monitors::edge_dock_monitors, context_set, context_enabled, context_cue, context_current_cue,
             foreground_icons_set, foreground_icons_enabled, foreground_icon,
             window_edges::window_edges_set, window_edges::window_edges_enabled, window_edges::window_edges_take, window_edges::window_edges_suspend,
-            trust_service::trust_exchange,
+            local_role::local_role_manifest, local_role::local_role_sheet,
+        trust_service::trust_exchange,
             mouse_passthrough_get, mouse_passthrough_set,
             keyboard_activity::keyboard_activity_set, keyboard_activity::keyboard_activity_take,
             keyboard_activity::keyboard_activity_enabled, keyboard_activity::keyboard_shortcut_take,

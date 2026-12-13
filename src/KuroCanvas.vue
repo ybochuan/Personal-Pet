@@ -27,6 +27,8 @@ import {edgeWalkPose} from './edge-walk-pose'
 import type {Cat25Preview} from './cat25-preview'
 import type {IdleRoamFrame} from './idle-roam'
 import {cat25Locomotion} from './cat25-gait'
+import {frontContacts,paintCatContact} from './cat25-contact'
+const paintContact=(ctx:CanvasRenderingContext2D,...pose:Parameters<typeof frontContacts>)=>paintCatContact(ctx,frontContacts(...pose))
 import {drawCat25Side,type Cat25SidePose} from './cat25-side'
 import {applyCat25SceneDepth} from './cat25-scene-depth'
 import {windowEdgeFrame} from './window-edge-acting'
@@ -68,9 +70,9 @@ let ctx:CanvasRenderingContext2D|null=null, frame=0, last=-1, elapsed=0, sceneTi
 let velocities: Record<string,number>={}
 let catLayer:HTMLCanvasElement|null=null,catCtx:CanvasRenderingContext2D|null=null
 let sideLayer:HTMLCanvasElement|null=null,sideCtx:CanvasRenderingContext2D|null=null
-function paintCat25Side(main:CanvasRenderingContext2D,pose:Cat25SidePose,weight:number,force=false){
+function paintCat25Side(main:CanvasRenderingContext2D,pose:Cat25SidePose,weight:number){
  const view=Math.max(0,Math.min(1,weight))
- if(view<.028&&!force)return
+ if(view<.055)return
  const {width,height}=main.canvas
  if(!sideLayer){sideLayer=document.createElement('canvas');sideCtx=sideLayer.getContext('2d')}
  if(!sideCtx)return
@@ -103,7 +105,7 @@ function weatherComposite(main:CanvasRenderingContext2D,w:NonNullable<ReturnType
  const {id,intensity,isDay}=w.scene
  const {t}=w
  const pose=weatherFairPose(id,t,intensity)??weatherRainPose(id,t,intensity)??weatherSnowPose(id,t,intensity)
- const options={kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,hideDesk:true}
+ const options={kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,hideDesk:true,paintContact}
  const built={...state,bodySquash:1,leftPawActive:false,rightPawActive:false,...pose,cat25Coat:cat25Enabled.value}
  renderer.drawScene(catCtx,skin,cat25Enabled.value?applyCat25SceneDepth(built,'weather',t,still,id):built,options)
  main.save();main.setTransform(1,0,0,1,0,0);main.clearRect(0,0,width,height)
@@ -124,7 +126,7 @@ function occasionComposite(main:CanvasRenderingContext2D, move:OccasionFrame, sk
  const fixed={...renderer.createDefaultState(),headOffsetY:0,leftPawActive:false,rightPawActive:false,...move.pose,cat25Coat:cat25Enabled.value}
  const occasion=props.occasion
  const applied=cat25Enabled.value&&occasion?applyCat25SceneDepth(fixed,'occasion',(performance.now()-occasion.started)/move.ms,still,occasion.id):fixed
- renderer.drawScene(catCtx,skin,applied,{kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,hideDesk:true})
+ renderer.drawScene(catCtx,skin,applied,{kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,hideDesk:true,paintContact})
  main.save()
  try{
   main.setTransform(1,0,0,1,0,0);main.clearRect(0,0,width,height)
@@ -187,7 +189,7 @@ function draw(now:number,first=false){
     const side=cat25Locomotion('walk',t,exit.side==='left'?1:-1,still)
     const entered=Math.min(1,Math.max(0,(t-.18)/.16))
     const settle=Math.min(1,Math.max(0,(t-.81)/.18))
-    paintCat25Side(ctx,{...side,returnToIdle:settle*settle*(3-2*settle)},side.weight*entered)
+    paintCat25Side(ctx,{...side,returnToIdle:settle*settle*(3-2*settle),groundAlpha:entered},side.weight*entered)
    }
    if(node.value&&exit)node.value.dataset.edgeWalk=exit.progress<.3?'emerge':exit.progress<.84?'walk':'settle'
   }
@@ -200,7 +202,7 @@ function draw(now:number,first=false){
   const gait=roam.gait
   renderer.drawScene(ctx,selected.value.skin,{...renderer.createDefaultState(),cat25Coat:true,headYaw:gait.gaze*.48,
    headTilt:gait.lean*.12,eyeGazeX:gait.gaze,blinkProgress:gait.blink,hideSleepMarks:true},
-   {kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,hideDesk:true})
+   {kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,hideDesk:true,paintContact})
   paintCat25Side(ctx,{...gait,returnToIdle:gait.settle},gait.weight)
   frame=requestAnimationFrame(drawFrame);return
  }
@@ -213,8 +215,8 @@ function draw(now:number,first=false){
    const skin=selected.value.skin
    renderer.drawScene(ctx,skin,{...renderer.createDefaultState(),cat25Coat:true,headYaw:pose.gaze*.48,
     headTilt:pose.lean*.12,eyeGazeX:pose.gaze,blinkProgress:pose.blink,hideSleepMarks:true},
-    {kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,hideDesk:true})
-   paintCat25Side(ctx,pose,pose.weight,true)
+    {kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,hideDesk:true,paintContact})
+   paintCat25Side(ctx,{...pose,returnToIdle:pose.settle},pose.weight)
    if(node.value)node.value.dataset.cat25Preview=rehearsal.mode
    frame=still?0:requestAnimationFrame(drawFrame);return
   }
@@ -346,7 +348,7 @@ function draw(now:number,first=false){
  rendered=trustRender(rendered,props.trustSnapshot,{now,dt,blocked:appearanceBlocked,reduced:still,intent:props.trustIntent,retreat:reply,touch:props.trustTouch})
  if(!appearanceBlocked&&typeof rendered.tailPhase==='number'&&props.trustSnapshot?.enabled)state.tailPhase=rendered.tailPhase
  const grabbed=props.grab&&!props.dock&&!props.quiet?grabFrame(props.grab.phase,now-props.grab.started,props.grab.direction,still):null
- if(grabbed)rendered={...rendered,...grabbed}
+ if(grabbed)rendered={...rendered,...grabbed,cat25Airborne:props.grab?.phase==='flick'}
  if(node.value){
   const phase=grabbed?props.grab?.phase:undefined
   if(phase&&node.value.dataset.grabStage!==phase)node.value.dataset.grabStage=phase
@@ -376,8 +378,8 @@ function draw(now:number,first=false){
    try{supportCtx.translate(0,topOffset);return paint()}finally{supportCtx.restore()}
  }
  if(topOffset)ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height)
- const anchor=topOffset?drawAtSupport(()=>renderer.drawScene(supportCtx,skin,rendered,{kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,paintPropMaterial,...desk}))
-  :renderer.drawScene(ctx,skin,rendered,{kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,paintPropMaterial,...desk})
+ const anchor=topOffset?drawAtSupport(()=>renderer.drawScene(supportCtx,skin,rendered,{kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,paintPropMaterial,paintContact,...desk}))
+  :renderer.drawScene(ctx,skin,rendered,{kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,paintPropMaterial,paintContact,...desk})
  if(reply&&trustTrace&&anchor&&!appearanceBlocked){
   const step=retreatFrame(trustTrace,{epoch:reply.epoch,episodeId:reply.id,retreatId:reply.id,groupId:reply.id,now,
    visible:!document.hidden,unobscured:!appearanceBlocked,painted:true,

@@ -1,3 +1,5 @@
+import {paintCatContact} from './cat25-contact.ts'
+
 /** A complete, direction-independent three-quarter walk in the 360 × 320 pet stage. */
 export type Cat25SidePose = {
   direction: 1 | -1
@@ -5,6 +7,7 @@ export type Cat25SidePose = {
   view?: number
   /** Screen walk only: carry the tail down onto the seated rig at handoff. */
   returnToIdle?: number
+  groundAlpha?: number
   phase: number
   stride: number
   settle: number
@@ -45,7 +48,7 @@ export function drawCat25Side(ctx: CanvasRenderingContext2D, pose: Cat25SidePose
   const blink = clamp(pose.blink)
   const a = step(phase, stride), b = step(phase + .5, stride)
   const cycle = TAU * phase
-  const rise = -4 * (a.lift + b.lift)
+  const rise = -3.2 * (a.lift + b.lift)
   const sway = Math.sin(cycle) * stride
   const shoulder = 4 * lean + 2 * sway
   const rump = -3 * sway
@@ -78,7 +81,7 @@ export function drawCat25Side(ctx: CanvasRenderingContext2D, pose: Cat25SidePose
   }))
 
   function tail(outline: boolean) {
-    const wave = Math.sin(cycle - .86) * stride
+    const wave = Math.sin(cycle - 1.12) * stride
     // Keep the curled tip on the same screen side when direction flips at face-on.
     const tx = (front: number, side: number) => mix(223 - direction * (front - 223), side)
     const idle=clamp(pose.returnToIdle??0)
@@ -198,7 +201,7 @@ export function drawCat25Side(ctx: CanvasRenderingContext2D, pose: Cat25SidePose
       ctx.scale(width / 22.5, open)
       oval(0, 0, 23.6, 26.1, '#08090a')
       oval(0, 0, 22.5, 25, gradient(ctx.createRadialGradient(3, 10, 3, 0, 3, 28),
-        [0, '#e4f160'], [.65, '#d3e84c'], [.84, '#c5df45'], [1, '#a4c539']))
+        [0, '#e6fa5c'], [.55, '#d4f43d'], [.85, '#bfe322'], [1, '#a9c72a']))
       const pupil = gaze * 6 - view
       oval(pupil, 0, 5.9, 15.9, '#0b0a0c')
       oval(pupil - 1.4, -8, 1.6, 2, '#ffffff35')
@@ -266,11 +269,12 @@ export function drawCat25Side(ctx: CanvasRenderingContext2D, pose: Cat25SidePose
     ctx.translate(-223, -ground)
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
-    for (const leg of legs) {
-      const opacity = (.23 - .16 * leg.gait.lift) * (leg.rear ? view : 1)
-      oval(leg.x, ground - mix(leg.rear ? 46 : 0, leg.far ? 8 : 0), 27 - leg.gait.lift * 8, 2.9,
-        'rgba(16,13,16,' + opacity + ')')
-    }
+    paintCatContact(ctx,{
+      x:mix(223,225),y:ground-mix(2,6),width:mix(68,118),depth:mix(7.2,8.8),
+      alpha:pose.groundAlpha??1,
+      paws:legs.map(leg=>({x:leg.x,y:ground-mix(leg.rear?46:0,leg.far?9:0),
+        weight:(1-leg.gait.lift)*(leg.rear?view:1)})),
+    })
     // Outline the union before the opaque pass; never draw white joint seams.
     for (const outline of [true, false]) {
       tail(outline)

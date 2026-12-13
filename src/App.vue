@@ -16,6 +16,11 @@ import {events,eyePose,pointerInterval,stateAt,assessCatPulse,catPoseOr,type Cat
 import {readPets,portrait,type LoadedPet} from './packs'
 import {cat25Examples,type Cat25Example,type Cat25Preview} from './cat25-preview'
 import KuroCanvas from './KuroCanvas.vue'
+import LocalRoleCanvas from './LocalRoleCanvas.vue'
+import LocalRoleCard from './LocalRoleCard.vue'
+import {validateLocalRoleManifest,assertLocalRoleSheet,type LocalRolePack} from './local-role-pack'
+import {classifyLocalRoleCue} from './local-role-motion'
+import {bytesForLocalRole,canShowLocalRole,localRolePref,storedLocalRole} from './local-role-source'
 import RolePackPicker from './RolePackPicker.vue'
 import TodayLocalPanel from './TodayLocalPanel.vue'
 import TrustPanel from './TrustPanel.vue'
@@ -85,6 +90,52 @@ watch([selected,quiet,eco],()=>{
   try {localStorage.setItem('lancompanion-v1',JSON.stringify({role:selected.value,quiet:quiet.value,eco:eco.value}))} catch {}
 })
 const pet=computed(()=>pets.value.find(p=>p.id===selected.value)??pets.value[0])
+const localRole=shallowRef<LocalRolePack>(),localRoleSelected=ref(false)
+const localRoleActive=computed(()=>canShowLocalRole(native,localRoleSelected.value,!!localRole.value,pet.value?.id))
+const displayedRoleName=computed(()=>localRoleActive.value?(localRole.value?.manifest.name??'本机角色'):(pet.value?.name??''))
+let localRoleEpoch=0,localTapTimer=0,localPreviewTimer=0
+const localTap=ref(false),localTapSerial=ref(0)
+const localPreview=ref<'greet'|'thinking'|'success'|'snow'>()
+const localPreviews=[['greet','打招呼'],['thinking','思考'],['success','完成提醒'],['snow','飘雪']] as const
+function previewLocalRole(cue:NonNullable<typeof localPreview.value>){
+ if(!panel.value||!localRoleActive.value||quiet.value||hidden.value)return
+ window.clearTimeout(localPreviewTimer)
+ localPreview.value=cue;localTapSerial.value++
+ localPreviewTimer=window.setTimeout(()=>{localPreview.value=undefined},3200)
+}
+try{localRoleSelected.value=storedLocalRole(localStorage.getItem(localRolePref))}catch{}
+async function readLocalRole(){
+ if(!native)return
+ const id=++localRoleEpoch
+ try{
+  const manifest=validateLocalRoleManifest(await invoke<unknown>('local_role_manifest'))
+  const bytes=bytesForLocalRole(await invoke<unknown>('local_role_sheet'))
+  const image=await createImageBitmap(new Blob([bytes],{type:'image/webp'}))
+  if(id!==localRoleEpoch){image.close();return}
+  try{assertLocalRoleSheet(manifest,image.width,image.height)}catch(e){image.close();throw e}
+  const previous=localRole.value
+  localRole.value={manifest,image}
+  if(previous&&'close' in previous.image)previous.image.close()
+  if(localRoleActive.value&&dock.value)recallDock()
+ }catch{
+  if(id!==localRoleEpoch)return
+  const previous=localRole.value
+  localRole.value=undefined
+  localRoleSelected.value=false
+  if(previous&&'close' in previous.image)previous.image.close()
+ }
+}
+function pickLocalRole(enabled:boolean){
+ if(enabled&&!localRole.value)return
+ if(enabled){clearScene();stopIdleRoam();if(dock.value)recallDock()}
+ localRoleSelected.value=enabled
+ if(!enabled){window.clearTimeout(localPreviewTimer);localPreview.value=undefined}
+}
+watch(localRoleSelected,value=>{
+ try{localStorage.setItem(localRolePref,String(value))}catch{}
+ if(value&&localRole.value&&dock.value)recallDock()
+ preferences()
+},{flush:'sync'})
 const kuroSkin=shallowRef<SkinChoice>('black')
 try{kuroSkin.value=receiveSkin(JSON.parse(localStorage.getItem('personal-pet:selected-skin')??'null'))}catch{}
 watch(kuroSkin,value=>{try{localStorage.setItem('personal-pet:selected-skin',JSON.stringify(value))}catch{}},{flush:'sync'})
@@ -142,7 +193,7 @@ function playPortalPreview(){
   act(APP_PORTAL.pose,APP_PORTAL.ms)
 }
 const target=ref<HTMLButtonElement>()
-function trustActive(){return !hidden.value&&!quiet.value&&!windowTucked.value&&!weatherFullScreen.value&&!menu.value&&!dragging.value&&!grab.value&&!dock.value&&!windowMotion.value&&!windowEdgeCue.value&&!occasionScene.value&&!theatre.value&&!demo.value&&!story.value&&!eventCue.value&&!weatherStage.performance.value&&!contextPlaying.value&&!keyPulse.value}
+function trustActive(){return !localRoleActive.value&&!hidden.value&&!quiet.value&&!windowTucked.value&&!weatherFullScreen.value&&!menu.value&&!dragging.value&&!grab.value&&!dock.value&&!windowMotion.value&&!windowEdgeCue.value&&!occasionScene.value&&!theatre.value&&!demo.value&&!story.value&&!eventCue.value&&!weatherStage.performance.value&&!contextPlaying.value&&!keyPulse.value}
 const trust=usePetTrust(native,panel,trustActive)
 const trustShowcase=shallowRef<{started:number;relationship:{enabled:true;tier:'wary'|'observing'|'accepted'|'close'|'attached';phase:'calm'|'early'|'middle'|'late'|'repair'|'waiting';progress?:number}}>()
 const trustTierScenes=[['wary','警惕 · 收肩'],['observing','观察 · 悬爪'],['accepted','接受 · 慢眨'],['close','亲近 · 递额头'],['attached','黏人 · 贴蹭']] as const
@@ -167,7 +218,7 @@ function trustPointerDown(e:PointerEvent){trust.begin(e,(target.value?.getBoundi
 function trustPointerMove(e:PointerEvent){trust.move(e);travel(e)}
 function trustPointerEnd(e:PointerEvent){trust.end(e,dragging.value);end(e)}
 function trustHeart(){trust.pulse(typeof lastNativeIdle==='number'&&lastNativeIdle<300000,quiet.value,!trustActive())}
-const {scale,offset,dragging,grab,cancelGrab,menu,begin,travel,end,resetPosition,ignoreClick,dock,dockShift,peekDock,leaveDock,recallDock,walkOutDock,dockExit,finishDockExit,idleRoam,playIdleRoam,stopIdleRoam}=usePetLayout(native,panel.value,target,error)
+const {scale,offset,dragging,grab,cancelGrab,menu,begin,travel,end,resetPosition,ignoreClick,dock,dockShift,peekDock,leaveDock,recallDock,walkOutDock,dockExit,finishDockExit,idleRoam,playIdleRoam,stopIdleRoam}=usePetLayout(native,panel.value,target,error,()=>!localRoleActive.value)
 const autoplay=ref(false),autoRunning=ref(false),partnerBusy=ref(false)
 try{autoplay.value=localStorage.getItem('personal-pet:autoplay')==='true'}catch{}
 watch(autoplay,value=>{try{localStorage.setItem('personal-pet:autoplay',String(value))}catch{}},{flush:'sync'})
@@ -261,7 +312,7 @@ function send(type:string,value?:unknown){
  if(!receiving)room?.postMessage({type,value})
 }
 function preferences(){
- send('prefs',{scale:scale.value,quiet:quiet.value,eco:eco.value,skin:kuroSkin.value,auto:autoplay.value,keyboard:keyboard.value,keyPrivacy:keyboardPrivacy.value})
+ send('prefs',{scale:scale.value,quiet:quiet.value,eco:eco.value,skin:kuroSkin.value,auto:autoplay.value,keyboard:keyboard.value,keyPrivacy:keyboardPrivacy.value,localRole:localRoleSelected.value})
 }
 function resize(n:number){scale.value=petScale(n)}
 function toggleAuto(){menu.value=false;autoplay.value=!autoplay.value}
@@ -269,6 +320,16 @@ function rightClick(){if(dock.value){recallDock();return}if(!panel.value)menu.va
 function clickPet(e:MouseEvent){
  if(ignoreClick(e))return
  if(dock.value){lastInput=performance.now();update();walkOutDock();return}
+ if(localRoleActive.value){
+  if(quiet.value)return
+  const waking=pose.value==='sleep'||pose.value==='drowsy'
+  lastInput=performance.now()
+  if(waking){act('wake',1400);return}
+  localTapSerial.value++;localTap.value=true
+  window.clearTimeout(localTapTimer)
+  localTapTimer=window.setTimeout(()=>{localTap.value=false},1250)
+  return
+ }
  const relationship=trust.snapshot.value?.relationship
  const ordinary=pet.value?.id==='inkcat'&&!quiet.value&&relationship?.phase==='calm'&&
   !['sleep','drowsy','wake','hunt'].includes(pose.value)
@@ -308,6 +369,11 @@ const weatherStage=useWeatherTheatre(
  computed(()=>!!windowMotion.value||!!windowEdgeCue.value||!!occasionScene.value||!!grab.value||!!theatre.value||!!eventCue.value||demo.value||dragging.value||menu.value||partnerBusy.value||pose.value==='sleep'||pose.value==='type'),
  !native||!panel.value,
 )
+const localCue=computed(()=>localPreview.value??classifyLocalRoleCue({
+ pose:localTap.value?'pet':pose.value,
+ eventId:localTap.value?'tap':eventCue.value??occasionScene.value?.id??theatre.value?.id,
+ weatherCode:weatherStage.performance.value?.code,
+}))
 function playWeather(code:number|string,night:boolean){
  if(quiet.value||hidden.value||pet.value?.id!=='inkcat')return
  clearScene();lastInput=performance.now();act('idle',1)
@@ -334,7 +400,7 @@ let pointerHistory:CatPointerSample[]=[]
 let unlisten:UnlistenFn|undefined
 function neutral() {gaze.value={x:0,y:0};near=false;pointerHistory=[]}
 function canRoam(){
-  return native&&!panel.value&&!document.hidden&&pet.value?.id==='inkcat'&&kuroSkin.value==='black'&&
+  return native&&!panel.value&&!document.hidden&&!localRoleActive.value&&pet.value?.id==='inkcat'&&kuroSkin.value==='black'&&
     !hidden.value&&!quiet.value&&!eco.value&&!windowTucked.value&&!weatherFullScreen.value&&!dock.value&&
     !autoplay.value&&!autoRunning.value&&!contextPlaying.value&&!windowMotion.value&&!windowEdgeCue.value&&
     !keyPulse.value&&!pointer.value&&!trust.intent.value&&!trust.retreat.value&&!trust.touch.value&&
@@ -1001,6 +1067,7 @@ function attachRoom(){
   try{
     if(data.type==='prefs'&&v){
       resize(v.scale);kuroSkin.value=receiveSkin(v.skin,kuroSkin.value)
+      if(typeof v.localRole==='boolean')localRoleSelected.value=v.localRole
       eco.value=v.eco===true;autoplay.value=v.auto===true
       keyboardPrivacy.value=v.keyPrivacy===true
       if(quiet.value!==(v.quiet===true))toggleQuiet()
@@ -1077,6 +1144,7 @@ function visibility(hide=document.hidden){
 function visibilityChanged(){visibility(document.hidden)}
 watch(()=>trustActive()&&!quiet.value,(active,was)=>{if(was&&!active)trust.pauseAttendance()},{flush:"post"})
 onMounted(async()=>{
+  if(native)void readLocalRole()
   try {
     pets.value=await readPets()
     if (!pets.value.length)throw Error()
@@ -1123,6 +1191,8 @@ onMounted(async()=>{
  document.addEventListener('fullscreenchange',updateWeatherFullScreen)
 })
 onUnmounted(()=>{window.clearInterval(trustPulseTimer);trust.clear();edgeRun++;window.clearTimeout(edgePollTimer);stopEdgeScene();edgeListen?.();clearInterval(liveOccasionTimer);clearTimeout(occasionTimer);window.removeEventListener('storage',onOccasionStorage);
+  localRoleEpoch++;window.clearTimeout(localTapTimer);window.clearTimeout(localPreviewTimer)
+  if(localRole.value&&'close' in localRole.value.image)localRole.value.image.close()
   window.clearTimeout(coverFailsafe);++passThroughRead;window.removeEventListener('focus',setupPassThrough);clearLiveKey();visibility(true);unlisten?.();restoreInteractionListener?.();contextListen?.();keyboardMouseListen?.();window.removeEventListener('focus',refreshInputFlags);iconListen?.();window.removeEventListener('pointermove',move);window.removeEventListener('pointerdown',noteMouse);window.removeEventListener('pointerup',noteMouse)
   window.removeEventListener('pointercancel',clearMouse);window.removeEventListener('blur',clearMouse)
   window.removeEventListener('pointerout',leaveWindow);clearMouse()
@@ -1139,7 +1209,7 @@ onUnmounted(()=>{window.clearInterval(trustPulseTimer);trust.clear();edgeRun++;w
 
 <template>
 <div v-if="error" role="alert">{{error}}</div>
-<main v-if="pet" :data-role="pet.id" :data-context="contextEnabled" :data-context-playing="contextPlaying" :data-state="pose" :data-keyboard="keyboard" :data-scale="scale" :data-autoplay="autoplay" :class="{native,compact:!panel,hidden,quiet,eco,dragging,docked:!!dock,dockWalking:!!dockExit,windowTucked,'settings-shell':panel}" :data-active-settings="panel?settingsSection:undefined" :style="{'--accent':pet.accent,'--size':scale/100}">
+<main v-if="pet" :data-local-role="localRoleActive?'active':undefined" :data-role="pet.id" :data-context="contextEnabled" :data-context-playing="contextPlaying" :data-state="pose" :data-keyboard="keyboard" :data-scale="scale" :data-autoplay="autoplay" :class="{native,compact:!panel,hidden,quiet,eco,dragging,docked:!!dock,dockWalking:!!dockExit,windowTucked,'settings-shell':panel}" :data-active-settings="panel?settingsSection:undefined" :style="{'--accent':pet.accent,'--size':scale/100}">
   <header v-if="panel" class="settings-header">
     <div class="brand" @pointerdown="native&&$event.button===0&&nativeCommand('drag')"><PawPrint :size="20"/><b>Personal Pet</b></div>
     <span class="mode">{{native?'桌面设置':'离线预览'}} · {{desktopText}}</span>
@@ -1161,7 +1231,7 @@ onUnmounted(()=>{window.clearInterval(trustPulseTimer);trust.clear();edgeRun++;w
   <div class="layout" :class="{'settings-layout':panel}">
     <SettingsNavigation v-if="panel" v-model="settingsSection"/>
     <section class="scene" :class="{'settings-preview':panel}" aria-label="伙伴互动">
-      <div v-if="panel" class="caption"><b>{{pet.name}}</b><span role="status">{{theatre?.label??(eventCue?demoEventPlans[eventCue].label:labels[pose])}}</span></div>
+      <div v-if="panel" class="caption"><b>{{displayedRoleName}}</b><span role="status">{{theatre?.label??(eventCue?demoEventPlans[eventCue].label:labels[pose])}}</span></div>
       <div class="stage">
         <div v-if="panel" class="terrain" aria-hidden="true">
           <svg viewBox="0 0 530 244" preserveAspectRatio="none">
@@ -1172,9 +1242,10 @@ onUnmounted(()=>{window.clearInterval(trustPulseTimer);trust.clear();edgeRun++;w
           <i v-for="n in 5" :key="n">✦</i>
         </div>
         <div class="float" aria-live="polite" aria-atomic="true"><span v-if="bubble" :key="bubble" id="bubble" :data-tone="weatherStage.performance.value?'weather':line?'message':'soft'">{{bubble}}</span></div>
-        <button id="pet" :aria-label="'轻触'+pet.name" ref="target" :style="{translate:(offset[0]+dockShift)+'px '+offset[1]+'px'}" @pointerenter="peekPetEdge" @pointerleave="leaveDock" @pointerdown="trustPointerDown" @pointermove="trustPointerMove" @pointerup="trustPointerEnd" @pointercancel="trustPointerEnd" @lostpointercapture="trustPointerEnd" @click="clickPet" @contextmenu.prevent="rightClick">
-          <span v-if="!dock&&windowEdgeCue?.event.kind!=='top'" class="shadow"></span>
-          <KuroCanvas v-if="pet.id==='inkcat'" :pose="pose" :x="gaze.x" :y="gaze.y" :skin="kuroSkin" @skin-fallback="kuroSkin='black'" :paused="hidden" :quiet="quiet" :eco="eco" :cue="theatre?.id" :cue-run="cueRun" :event-cue="eventCue" :portal-icon="portalIcon" :wardrobe="weatherLayer" :weather-scene="weatherStage.performance.value" :window-cue="windowMotion" :physical-edge-cue="windowEdgeCue" :show-window-ledge="panel" :dock="dock" :dock-exit="dockExit" :cat25-preview="cat25Preview" :idle-roam="idleRoam" :key-active="keyPulse" :pointer="pointer" :grab="grab" :trust-snapshot="trustShowcase?.relationship??trust.snapshot.value?.relationship" :trust-intent="trust.intent.value" :trust-retreat="trust.retreat.value" :trust-touch="trustShowcase?{started:trustShowcase.started,delayMs:230}:trust.touch.value" :trust-care="careScene" :trust-blocked="quiet||(!trustShowcase&&!trustActive())" @trust-receipt="trust.receipt" :occasion="occasionScene" :occasion-touched-at="occasionTouchedAt" @occasion-shown="acknowledgeOccasion" :practice-key="practiceTap" :native-typing="keyPulse&&eventCue==='typing'" :key-serial="nativeKeySerial"/><img v-else draggable="false" :src="sprite" :alt="pet.name+' · '+labels[pose]">
+        <button id="pet" :aria-label="'轻触'+displayedRoleName" ref="target" :style="{translate:(offset[0]+dockShift)+'px '+offset[1]+'px'}" @pointerenter="peekPetEdge" @pointerleave="leaveDock" @pointerdown="trustPointerDown" @pointermove="trustPointerMove" @pointerup="trustPointerEnd" @pointercancel="trustPointerEnd" @lostpointercapture="trustPointerEnd" @click="clickPet" @contextmenu.prevent="rightClick">
+          <span v-if="pet.id!=='inkcat'&&!dock&&windowEdgeCue?.event.kind!=='top'" class="shadow"></span>
+          <LocalRoleCanvas v-if="localRoleActive&&localRole" :pack="localRole" :cue="localCue" :serial="localTapSerial+cueRun" :paused="hidden||windowTucked" :quiet="quiet" :eco="eco" @error="pickLocalRole(false)"/>
+          <KuroCanvas v-else-if="pet.id==='inkcat'" :pose="pose" :x="gaze.x" :y="gaze.y" :skin="kuroSkin" @skin-fallback="kuroSkin='black'" :paused="hidden" :quiet="quiet" :eco="eco" :cue="theatre?.id" :cue-run="cueRun" :event-cue="eventCue" :portal-icon="portalIcon" :wardrobe="weatherLayer" :weather-scene="weatherStage.performance.value" :window-cue="windowMotion" :physical-edge-cue="windowEdgeCue" :show-window-ledge="panel" :dock="dock" :dock-exit="dockExit" :cat25-preview="cat25Preview" :idle-roam="idleRoam" :key-active="keyPulse" :pointer="pointer" :grab="grab" :trust-snapshot="trustShowcase?.relationship??trust.snapshot.value?.relationship" :trust-intent="trust.intent.value" :trust-retreat="trust.retreat.value" :trust-touch="trustShowcase?{started:trustShowcase.started,delayMs:230}:trust.touch.value" :trust-care="careScene" :trust-blocked="quiet||(!trustShowcase&&!trustActive())" @trust-receipt="trust.receipt" :occasion="occasionScene" :occasion-touched-at="occasionTouchedAt" @occasion-shown="acknowledgeOccasion" :practice-key="practiceTap" :native-typing="keyPulse&&eventCue==='typing'" :key-serial="nativeKeySerial"/><img v-else draggable="false" :src="sprite" :alt="pet.name+' · '+labels[pose]">
           <span v-if="pose==='sleep'&&!quiet&&!dock&&windowEdgeCue?.event.kind!=='top'" class="zz" aria-label="呼噜">z <sup>z</sup> <sup>Z</sup></span>
         </button>
       </div>
@@ -1200,8 +1271,15 @@ onUnmounted(()=>{window.clearInterval(trustPulseTimer);trust.clear();edgeRun++;w
       </div>
       <div v-if="pet.id==='inkcat'" class="settings-group">
       <h3 class="settings-group-title">KuroCat 皮肤</h3>
-      <div v-if="pet.id==='inkcat'" class="settings kuro-skins" aria-label="KuroCat 官方皮肤"><button data-skin="black" :aria-pressed="kuroSkin==='black'" @click="kuroSkin='black'">原版黑猫</button><button data-skin="shorthair" :aria-pressed="kuroSkin==='shorthair'" @click="kuroSkin='shorthair'">原版短毛</button></div>
-      <RolePackPicker v-if="pet.id==='inkcat'" :active="kuroSkin" :suspended="hidden" @apply="kuroSkin=$event"/>
+      <div v-if="pet.id==='inkcat'" class="settings kuro-skins" aria-label="KuroCat 官方皮肤"><button data-skin="black" :aria-pressed="kuroSkin==='black'" @click="pickLocalRole(false);kuroSkin='black'">原版黑猫</button><button data-skin="shorthair" :aria-pressed="kuroSkin==='shorthair'" @click="pickLocalRole(false);kuroSkin='shorthair'">原版短毛</button></div>
+      <RolePackPicker v-if="pet.id==='inkcat'" :active="kuroSkin" :suspended="hidden" @apply="pickLocalRole(false);kuroSkin=$event"/>
+      </div>
+      <LocalRoleCard v-if="native&&pet.id==='inkcat'" :available="!!localRole" :selected="localRoleSelected" :name="localRole?.manifest.name" @select="pickLocalRole(true)" @restore="pickLocalRole(false)"/>
+      <div v-if="localRoleActive" class="settings-group">
+        <h3 class="settings-group-title">本机角色动作预览</h3>
+        <div class="actions">
+          <button v-for="[id,label] in localPreviews" :key="id" type="button" :disabled="quiet" :data-local-role-preview="id" :aria-pressed="localPreview===id" @click="previewLocalRole(id)">{{label}}</button>
+        </div>
       </div>
       <div class="settings-group">
       <h3 class="settings-group-title">桌面行为</h3>

@@ -1,0 +1,12 @@
+{
+  "frameCount": 6,
+  "edge": true,
+  "dpi": 2,
+  "check": {
+    "pawBottom": 245,
+    "shadowBottom": 248.5,
+    "visibleBottom": 248.5,
+    "cssShadow": false
+  },
+  "faults": []
+}

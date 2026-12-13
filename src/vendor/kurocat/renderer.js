@@ -1235,6 +1235,13 @@
       tg.addColorStop(clamp(tailGrad.stop || 0.5, 0.1, 0.9), rgbaToCss(tailGrad.to));
       tg.addColorStop(1, rgbaToCss(tailGrad.to));
       tailStrokeStyle = tg;
+    } else if (state.cat25Coat === true) {
+      const light = ctx.createLinearGradient(curve.tip.x - 4, curve.tip.y - 11, curve.root.x, curve.root.y + 10);
+      light.addColorStop(0, '#403733');
+      light.addColorStop(.26, '#292322');
+      light.addColorStop(.64, '#1c191a');
+      light.addColorStop(1, '#121012');
+      tailStrokeStyle = light;
     } else {
       tailStrokeStyle = rgbaToCss(skin.palette.tail);
     }
@@ -1423,12 +1430,16 @@
       eg.addColorStop(clamp(earGrad.stop || 0.5, 0.1, 0.9), rgbaToCss(earGrad.to));
       eg.addColorStop(1, rgbaToCss(earGrad.to));
       ctx.fillStyle = eg;
+    } else if (isClassicBlackRim(skin)) {
+      const light = ctx.createLinearGradient(tip.x - 4, tip.y, outerBase.x + 7, outerBase.y + 1);
+      light.addColorStop(0, '#4b423e'); light.addColorStop(.33, '#2e2827'); light.addColorStop(1, '#151214');
+      ctx.fillStyle = light;
     } else {
       ctx.fillStyle = rgbaToCss(skin.palette.earOuter);
     }
     ctx.fill();
 
-    if (!earTex && skin.palette.earInner) {
+    if (!earTex && (skin.palette.earInner || isClassicBlackRim(skin))) {
       const inI = { x: innerBase.x + (tip.x - innerBase.x) * 0.24 + sign * 3.0, y: innerBase.y + (tip.y - innerBase.y) * 0.16 };
       const outI = { x: outerBase.x + (tip.x - outerBase.x) * 0.20 - sign * 3.8, y: outerBase.y + (tip.y - outerBase.y) * 0.18 };
       const tipI = { x: (innerBase.x + outerBase.x) * 0.16 + tip.x * 0.68, y: (innerBase.y + outerBase.y) * 0.14 + tip.y * 0.72 + 2.5 };
@@ -1437,7 +1448,7 @@
       ctx.quadraticCurveTo((inI.x + tipI.x) * 0.5 - sign * 0.8, (inI.y + tipI.y) * 0.5, tipI.x, tipI.y);
       ctx.quadraticCurveTo((outI.x + tipI.x) * 0.5 + sign * 1.2, (outI.y + tipI.y) * 0.5, outI.x, outI.y);
       ctx.closePath();
-      ctx.fillStyle = rgbaToCss(skin.palette.earInner);
+      ctx.fillStyle = skin.palette.earInner ? rgbaToCss(skin.palette.earInner) : 'rgba(12,10,11,.58)';
       ctx.fill();
     }
 
@@ -1486,6 +1497,7 @@
     const pal = skin.palette;
     const yaw = state.headYaw, pitch = state.headPitch;
     const hTilt = state.headTilt, bTilt = state.bodyTilt;
+    const volume = state.cat25Coat === true;
     const hs = skin.shape.headScale, bw = skin.shape.bodyWidth;
     const lie = clamp(state.lieIntensity || 0, 0, 1);
     const lieS = lie * lie * (3.0 - 2.0 * lie);
@@ -1500,13 +1512,13 @@
     const sy = state.bodySquash * (1.0 - lieS * RIG.lieSquash);
     const sx = (1 + (1 - state.bodySquash) * RIG.squashWiden) * (1.0 + lieS * RIG.lieWiden);
     const B = (lx, ly) => {
-      const rx = lx * bw * sx, ry = ly * sy;
+      const rx = lx * bw * sx * (volume ? 1.045 : 1), ry = ly * sy;
       return { x: seatX + rx * cB - ry * sB, y: seatY + rx * sB + ry * cB };
     };
 
     const cheekShift = yaw * 3.0;
     const crownDrop = pitch * 2.0;
-    const cheekHalfW = bd.cheekHalfW * skin.shape.cheekFullness;
+    const cheekHalfW = bd.cheekHalfW * skin.shape.cheekFullness * (volume ? 1.035 : 1);
     const leftCheekX = -cheekHalfW + cheekShift * 0.4;
     const rightCheekX = cheekHalfW + cheekShift * 0.4;
 
@@ -1594,14 +1606,34 @@
       if (state.cat25Coat === true) {
         // Same geometry for every gesture. Light wraps around the upper cheek
         // and back; the base stays near black without losing the shoulder.
-        const coat = ctx.createLinearGradient(headCenter.x - 37, headCenter.y - 52, seatX + 46, seatY + 25);
-        coat.addColorStop(0, '#39373e');
-        coat.addColorStop(.36, '#222127');
-        coat.addColorStop(.73, '#17161b');
-        coat.addColorStop(1, '#101014');
+        const coat = ctx.createLinearGradient(headCenter.x - 45, headCenter.y - 49, seatX + 43, seatY + 18);
+        coat.addColorStop(0, '#3d3835');
+        coat.addColorStop(.23, '#282322');
+        coat.addColorStop(.58, '#1c191a');
+        coat.addColorStop(.84, '#151315');
+        coat.addColorStop(1, '#101012');
         ctx.fillStyle = coat;
       } else ctx.fillStyle = rgbaToCss(pal.body);
       ctx.fill();
+      if (volume) {
+        ctx.save();
+        ctx.clip();
+        const top = ctx.createRadialGradient(headCenter.x - 18, headCenter.y - 38, 2,
+          headCenter.x - 11, headCenter.y - 30, 59);
+        top.addColorStop(0, 'rgba(255,217,178,.15)');
+        top.addColorStop(.52, 'rgba(237,216,192,.055)');
+        top.addColorStop(1, 'rgba(237,216,192,0)');
+        ctx.fillStyle = top;
+        ctx.fillRect(0, 0, 360, 320);
+        if (!state.windowTop) {
+          const body = ctx.createRadialGradient(seatX - 23, seatY - 38, 1, seatX - 26, seatY - 33, 55);
+          body.addColorStop(0, 'rgba(241,205,174,.10)');
+          body.addColorStop(.77, 'rgba(241,205,174,.024)');
+          body.addColorStop(1, 'rgba(241,205,174,0)');
+          ctx.fillStyle = body; ctx.fillRect(0, 0, 360, 320);
+        }
+        ctx.restore();
+      }
     }
 
     const hasHeadBody = !!(pal.headBody && !sameColor(pal.headBody, pal.body));
@@ -2654,14 +2686,29 @@
         drawIdleArmPartTexture(ctx, armTex, top, bottom, sign);
         ctx.restore();
       } else {
-        ctx.fillStyle = rgbaToCss(pal.paws);
-        roundedRectPath(ctx, bottom.x - 7.5, bottom.y - 13, 15, 18, 6.5);
-        ctx.fill();
-        darkIvoryPawEdge(ctx, skin, pal.paws);
+        if (isClassicBlackRim(skin) && pal.paws.r > .94) {
+          const sock = ctx.createRadialGradient(bottom.x - 3, bottom.y - 8, 1, bottom.x, bottom.y - 3, 12);
+          sock.addColorStop(0, '#fffdf7');sock.addColorStop(.55, '#fff6e8');sock.addColorStop(1, '#bdada0');
+          ctx.fillStyle = sock;
+          roundedRectPath(ctx, bottom.x - 8.3, bottom.y - 13.5, 16.6, 19, 7.2);
+          ctx.fill();darkIvoryPawEdge(ctx, skin, pal.paws);
+          ctx.strokeStyle = 'rgba(63,47,43,.72)';ctx.lineWidth = .78;
+          ctx.beginPath();
+          for (const dx of [-2.7, 2.7]) {
+            ctx.moveTo(bottom.x + dx, bottom.y + .2);
+            ctx.quadraticCurveTo(bottom.x + dx - .5, bottom.y + 2.4, bottom.x + dx, bottom.y + 4.6);
+          }
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = rgbaToCss(pal.paws);
+          roundedRectPath(ctx, bottom.x - 7.5, bottom.y - 13, 15, 18, 6.5);
+          ctx.fill();
+          darkIvoryPawEdge(ctx, skin, pal.paws);
+        }
       }
     }
 
-    ctx.strokeStyle = isClassicBlackRim(skin) ? 'rgba(255,255,255,0.75)' : rgbaToCss(pal.crease);
+    ctx.strokeStyle = isClassicBlackRim(skin) ? 'rgba(242,223,201,0.59)' : rgbaToCss(pal.crease);
     ctx.lineWidth = 1.45;
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -7791,6 +7838,12 @@
     const hasDecos = skin.decorations && skin.decorations.length > 0;
     const holdingGamepad = holdsGamepad(state);
     const holdingStylus = !holdingGamepad && !!(state.isTabletActive && state.leftPawActive && dizzy <= 0.35 && lie <= 0.45);
+
+    if (!state.windowTop && opts.paintContact && !state.cat25Airborne && dizzyFall < .3) {
+      const restingGap = Math.max(14, bd.idleBotX * skin.shape.bodyWidth * (skin.shape.armSpread || 1) - lieS * 4.5);
+      opts.paintContact(ctx, seatX, seatY, lieS, restingGap,
+        state.leftPawActive ? state.leftPaw : undefined, state.rightPawActive ? state.rightPaw : undefined);
+    }
 
     if (!state.windowTop && !holdingGamepad && !opts.hideDesk) {
       if (!opts.hideMouse) {
