@@ -238,7 +238,7 @@ function trustPointerDown(e:PointerEvent){
 function trustPointerMove(e:PointerEvent){trust.move(e);travel(e)}
 function trustPointerEnd(e:PointerEvent){trust.end(e,dragging.value);end(e)}
 function trustHeart(){trust.pulse(typeof lastNativeIdle==='number'&&lastNativeIdle<300000,quiet.value,!trustAttendance())}
-const {scale,offset,dragging,grab,cancelGrab,menu,begin,travel,end,resetPosition,ignoreClick,dock,dockShift,peekDock,leaveDock,recallDock,walkOutDock,dockExit,finishDockExit,idleRoam,playIdleRoam,stopIdleRoam}=usePetLayout(native,panel.value,target,error,()=>!localRoleActive.value)
+const {scale,offset,dragging,grab,cancelGrab,menu,begin,travel,end,resetPosition,ignoreClick,dock,dockShift,topLift,peekDock,leaveDock,recallDock,walkOutDock,dockExit,finishDockExit,idleRoam,playIdleRoam,stopIdleRoam}=usePetLayout(native,panel.value,target,error,()=>!localRoleActive.value)
 const autoplay=ref(false),autoRunning=ref(false),partnerBusy=ref(false)
 try{autoplay.value=localStorage.getItem('personal-pet:autoplay')==='true'}catch{}
 watch(autoplay,value=>{try{localStorage.setItem('personal-pet:autoplay',String(value))}catch{}},{flush:'sync'})
@@ -1235,13 +1235,13 @@ onUnmounted(()=>{window.clearInterval(trustPulseTimer);trust.clear();edgeRun++;w
 
 <template>
 <div v-if="error" role="alert">{{error}}</div>
-<main v-if="pet" :data-local-role="localRoleActive?'active':undefined" :data-role="pet.id" :data-context="contextEnabled" :data-context-playing="contextPlaying" :data-state="pose" :data-keyboard="keyboard" :data-scale="scale" :data-autoplay="autoplay" :class="{native,compact:!panel,hidden,quiet,eco,dragging,docked:!!dock,dockWalking:!!dockExit,windowTucked,'settings-shell':panel}" :data-active-settings="panel?settingsSection:undefined" :style="{'--accent':pet.accent,'--size':scale/100}">
+<main v-if="pet" :data-local-role="localRoleActive?'active':undefined" :data-role="pet.id" :data-context="contextEnabled" :data-context-playing="contextPlaying" :data-state="pose" :data-keyboard="keyboard" :data-scale="scale" :data-autoplay="autoplay" :class="{native,compact:!panel,hidden,quiet,eco,dragging,docked:!!dock,dockWalking:!!dockExit,windowTucked,'settings-shell':panel}" :data-active-settings="panel?settingsSection:undefined" :style="{'--accent':pet.accent,'--size':scale/100,'--top-lift':topLift+'px'}">
   <header v-if="panel" class="settings-header">
     <div class="brand" @pointerdown="native&&$event.button===0&&nativeCommand('drag')"><PawPrint :size="20"/><b>Personal Pet</b></div>
     <span class="mode">{{native?'桌面设置':'离线预览'}} · {{desktopText}}</span>
     <button v-if="native" type="button" title="收起设置" aria-label="收起设置" @click="setPanel(false)"><X/></button>
   </header>
-  <div v-if="!panel" class="tools">
+  <div v-if="!panel" class="tools" :class="{belowPet:topLift>=16}">
     <button title="拖动桌宠" @pointerdown="begin" @pointermove="travel" @pointerup="end" @lostpointercapture="end"><GripHorizontal/></button>
     <button title="设置与演示" @click="setPanel(true)"><Settings2/></button>
     <button title="缩小" data-size-down @click="resize(scale-10)" :disabled="scale<=70"><Minus/></button>
@@ -1267,7 +1267,7 @@ onUnmounted(()=>{window.clearInterval(trustPulseTimer);trust.clear();edgeRun++;w
           </svg>
           <i v-for="n in 5" :key="n">✦</i>
         </div>
-        <div class="float" aria-live="polite" aria-atomic="true"><span v-if="bubble" :key="bubble" id="bubble" :data-tone="weatherStage.performance.value?'weather':line?'message':'soft'">{{bubble}}</span></div>
+        <div class="float" :class="{liftedPet:topLift>=16}" aria-live="polite" aria-atomic="true"><span v-if="bubble" :key="bubble" id="bubble" :data-tone="weatherStage.performance.value?'weather':line?'message':'soft'">{{bubble}}</span></div>
         <button id="pet" :aria-label="'轻触'+displayedRoleName" ref="target" :style="{translate:(offset[0]+dockShift)+'px '+offset[1]+'px'}" @pointerenter="peekPetEdge" @pointerleave="leaveDock" @pointerdown="trustPointerDown" @pointermove="trustPointerMove" @pointerup="trustPointerEnd" @pointercancel="trustPointerEnd" @lostpointercapture="trustPointerEnd" @click="clickPet" @contextmenu.prevent="rightClick">
           <span v-if="pet.id!=='inkcat'&&!dock&&windowEdgeCue?.event.kind!=='top'" class="shadow"></span>
           <LocalRoleCanvas v-if="localRoleActive&&localRole" :pack="localRole" :cue="localCue" :serial="localTapSerial+cueRun" :paused="hidden||windowTucked" :quiet="quiet" :eco="eco" @error="pickLocalRole(false)"/>

@@ -17,6 +17,21 @@ pub fn layout(areas:&[Area], percent:u32, pos:Option<(i32,i32)>) -> Area {
     Area{x:x.clamp(a.x,a.x+a.w-w),y:y.clamp(a.y,a.y+a.h-h),w,h,dpi:a.dpi}
 }
 
+// Coordinates stored by the UI follow the pet; at the top, keep the actual WebView on-screen.
+pub fn compact_placement(areas:&[Area], percent:u32, pos:Option<(i32,i32)>) -> (Area,i32,f64) {
+    let chosen=pos.and_then(|(x,y)| areas.iter().find(|a| {
+        let inset=(64.*a.dpi).round() as i32;
+        a.contains((x,y.saturating_add(inset)))
+    }));
+    if let (Some(a),Some((x,y)))=(chosen,pos) {
+        let r=layout(std::slice::from_ref(a),percent,Some((x,y.max(a.y))));
+        let virtual_y=y.clamp(a.y-(64.*a.dpi).round() as i32,r.y);
+        return (r,virtual_y,(r.y-virtual_y) as f64/a.dpi);
+    }
+    let r=layout(areas,percent,pos);
+    (r,r.y,0.)
+}
+
 // Prefer the wider side so the settings window does not cover the companion.
 pub fn settings_area(a:Area, pet:Area)->Area{
     let unit=|n:f64|(n*a.dpi).round() as i32;

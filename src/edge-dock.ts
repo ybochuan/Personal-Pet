@@ -26,6 +26,10 @@ export function edgeBox([x,y]:Point,dpi:number,scale:number):EdgeRect{
   return {x,y,w:Math.round(Math.max(188,32+200*ratio)*dpi),h:Math.round((86+162*ratio)*dpi)}
 }
 
+// The centered pet square begins 64.5 CSS px below the window top.
+// Spend 64 px of that padding without moving the native window off-screen.
+const topHeadroom=(dpi:number)=>Math.round(64*dpi)
+
 // Only for a live manual drag, never restore. An out-of-bounds top left point
 // otherwise makes compact_layout jump to the center of the primary display.
 export function clampEdgeDrag(point:Point,monitors:readonly EdgeMonitor[],scale:number):Point{
@@ -33,14 +37,14 @@ export function clampEdgeDrag(point:Point,monitors:readonly EdgeMonitor[],scale:
   let nearest:EdgeMonitor|undefined, distance=Infinity
   for(const monitor of monitors){
     if(!usable(monitor))continue
-    const b=monitor.bounds
-    const d=Math.hypot(Math.max(b.x-x,x-right(b)+1,0),Math.max(b.y-y,y-bottom(b)+1,0))
+    const b=monitor.work, artY=y+topHeadroom(monitor.dpi)
+    const d=Math.hypot(Math.max(b.x-x,x-right(b)+1,0),Math.max(b.y-artY,artY-bottom(b)+1,0))
     if(d<distance){nearest=monitor;distance=d}
   }
   if(!nearest)return point
   const {work,dpi}=nearest
   const {w,h}=edgeBox(point,dpi,scale)
-  return [Math.max(work.x,Math.min(x,right(work)-w)),Math.max(work.y,Math.min(y,bottom(work)-h))]
+  return [Math.max(work.x,Math.min(x,right(work)-w)),Math.max(work.y-topHeadroom(dpi),Math.min(y,bottom(work)-h))]
 }
 
 function exterior(side:EdgeDock['side'],box:EdgeRect,m:EdgeMonitor,monitors:readonly EdgeMonitor[]){

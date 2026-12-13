@@ -226,15 +226,15 @@ fn place(w:&WebviewWindow, r:Area)->tauri::Result<()> {
 }
 
 #[tauri::command]
-async fn compact_layout(window:WebviewWindow, scale:u32, at:Option<(i32,i32)>)->Result<(i32,i32,f64),String>{
+async fn compact_layout(window:WebviewWindow, scale:u32, at:Option<(i32,i32)>)->Result<(i32,i32,f64,f64),String>{
     if window.label()!="main" {return Err("Not the compact window".into())}
     let mut monitors:Vec<Area> = window.available_monitors().map_err(|e|e.to_string())?.iter().map(area).collect();
     if let Ok(Some(primary))=window.primary_monitor(){monitors.insert(0,area(&primary))}
     monitors.retain(|a|a.w>0&&a.h>0);
     if monitors.is_empty(){return Err("No work area".into())}
-    let r=geometry::layout(&monitors,scale,at);
+    let (r,virtual_y,lift)=geometry::compact_placement(&monitors,scale,at);
     place(&window,r).map_err(|e|e.to_string())?;
-    Ok((r.x,r.y,r.dpi))
+    Ok((r.x,virtual_y,r.dpi,lift))
 }
 
 fn settings(main:&WebviewWindow)->tauri::Result<()> {

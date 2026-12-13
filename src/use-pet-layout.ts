@@ -11,7 +11,7 @@ export function usePetLayout(native:boolean, panel:boolean, target:Ref<HTMLButto
   const scale=ref(100),offset=ref<Point>([0,0]),dragging=ref(false),menu=ref(false)
   const positionKey=native?'lancompanion-compact-position':'lancompanion-preview-position'
   const key='personal-pet:edge-dock'
-  const dock=ref<EdgeDock|null>(null),dockShift=ref(0)
+  const dock=ref<EdgeDock|null>(null),dockShift=ref(0),topLift=ref(0)
   const dockExit=ref<{progress:number;side:EdgeDock['side']}>()
   let exitFrame=0
   const idleRoam=ref<IdleRoamFrame>()
@@ -153,9 +153,9 @@ export function usePetLayout(native:boolean, panel:boolean, target:Ref<HTMLButto
     try{
       while(pending&&!disposed){
         const job:Placement=pending;pending=undefined
-        const [x,y,multiplier]=await invoke<[number,number,number]>('compact_layout',{scale:scale.value,at:job.point})
+        const [x,y,multiplier,lift=0]=await invoke<[number,number,number,number?]>('compact_layout',{scale:scale.value,at:job.point})
         if(disposed)break
-        at=[x,y];dpi=multiplier
+        at=[x,y];dpi=multiplier;topLift.value=lift
         if(job.dropFrom&&!pending&&!anchor){
           const result=dockOnDrop(edgeBox(at,dpi,scale.value),monitors,!allowDock())
           if(result){
@@ -295,5 +295,5 @@ export function usePetLayout(native:boolean, panel:boolean, target:Ref<HTMLButto
     stopIdleRoam();disposed=true;cancelGrab();window.clearTimeout(monitorTimer);if(exitFrame)window.cancelAnimationFrame(exitFrame)
     window.removeEventListener('resize',contain);window.removeEventListener('resize',refreshMonitors)
   })
-  return {scale,offset,dragging,grab,cancelGrab,menu,begin,travel,end,resetPosition,ignoreClick,dock,dockShift,peekDock,leaveDock,recallDock,walkOutDock,dockExit,finishDockExit,idleRoam,playIdleRoam,stopIdleRoam}
+  return {scale,offset,dragging,grab,cancelGrab,menu,begin,travel,end,resetPosition,ignoreClick,dock,dockShift,topLift,peekDock,leaveDock,recallDock,walkOutDock,dockExit,finishDockExit,idleRoam,playIdleRoam,stopIdleRoam}
 }

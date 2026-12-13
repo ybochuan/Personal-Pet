@@ -35,3 +35,13 @@ fn opening_panel_preserves_compact_space() {
         assert!(panel.x>=0 && panel.x+panel.w<=1920);
     }
 }
+
+#[test]
+fn top_drag_preserves_virtual_position_and_keeps_win32_inside_the_work_area() {
+    let (window, virtual_y, lift) = geometry::compact_placement(&[MAIN], 160, Some((300,-64)));
+    assert_eq!((window.x,window.y,virtual_y,lift),(300,0,-64,64.0));
+    let (window, virtual_y, lift) = geometry::compact_placement(&[MAIN, LEFT], 70, Some((-2000,-246)));
+    assert_eq!((window.y,virtual_y,lift),(-150,-246,64.0));
+    let (window, virtual_y, lift) = geometry::compact_placement(&[MAIN, LEFT], 100, Some((-6000,-246)));
+    assert_eq!((window.x,window.y,virtual_y,lift),(844,396,396,0.0));
+}

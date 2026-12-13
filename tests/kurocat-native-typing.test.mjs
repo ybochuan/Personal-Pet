@@ -7,7 +7,7 @@ test('typing uses the KuroCat keyboard and its native paw animation, never a dup
  a.match(canvas,/const useUpstreamTyping=event==='typing'/)
  a.match(canvas,/const desk=deskVisibility\(\{/)
  a.match(canvas,/typing:useUpstreamTyping\|\|!!props.keyActive/)
- a.match(canvas,/drawScene\(ctx[^\n]+\.\.\.desk\}\)/)
+ a.match(canvas,/drawCatFrame\(ctx[^\n]+\.\.\.desk\}\)/)
  a.match(canvas,/if\(event&&!useUpstreamTyping\)drawDemoEvent/)
  a.match(canvas,/if\(event&&!useUpstreamTyping&&q\.paw>0\)/)
  a.doesNotMatch(canvas,/if\(event==="typing"\)\{state\.rightPawActive/)

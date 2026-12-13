@@ -1488,7 +1488,7 @@
     ctx.restore();
   }
 
-  function drawUnifiedSilhouette(ctx, seatX, seatY, headCenter, breath, state, skin, outlineOnly) {
+  function drawUnifiedSilhouette(ctx, seatX, seatY, headCenter, breath, state, skin, outlineOnly, material) {
     if (isDazedSkin(skin)) {
       if (!outlineOnly) drawDazedSilhouette(ctx, seatX, seatY, headCenter, state);
       return;
@@ -1851,7 +1851,9 @@
     const leftHindPawTex = getPartTextureSource(skin, 'leftHindPaw');
     const rightHindPawTex = getPartTextureSource(skin, 'rightHindPaw');
 
-    ctx.fillStyle = rgbaToCss(pal.hindPaw || pal.paws);
+    ctx.fillStyle = material && !leftHindPawTex
+      ? material.sock(ctx,leftHindX+hindW*.5,leftHindY+leftHindH*.5,hindW*.5,.5)
+      : rgbaToCss(pal.hindPaw || pal.paws);
     ctx.beginPath();
     ctx.ellipse(leftHindX + hindW * 0.5, leftHindY + leftHindH * 0.5, hindW * 0.5, leftHindH * 0.5, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -1871,6 +1873,8 @@
     if (rightTucked) {
       ctx.beginPath();
       ctx.ellipse(rightHindX + hindW * 0.5, rightHindY + rightHindH * 0.5, hindW * 0.5, rightHindH * 0.5, 0, 0, Math.PI * 2);
+      if(material&&!rightHindPawTex)ctx.fillStyle=material.sock(ctx,rightHindX+hindW*.5,rightHindY+rightHindH*.5,hindW*.5,.5);
+      else ctx.fillStyle=rgbaToCss(pal.hindPaw||pal.paws);
       ctx.fill();
       if (!rightHindPawTex) darkIvoryPawEdge(ctx, skin, pal.hindPaw || pal.paws);
       if (rightHindPawTex) {
@@ -2315,7 +2319,7 @@
     };
   }
 
-  function drawLimb(ctx, start, control, end, startW, endW, outlineOnLeft, outlineAlpha, skin, frontPaw = false, outlineOnly = false) {
+  function drawLimb(ctx, start, control, end, startW, endW, outlineOnLeft, outlineAlpha, skin, frontPaw = false, outlineOnly = false, material) {
     const pal = skin.palette;
     const steps = 14;
     const leftEdge = [], rightEdge = [];
@@ -2325,15 +2329,20 @@
       const tan = quadTangent(start, control, end, t);
       const len = Math.max(0.001, Math.hypot(tan.x, tan.y));
       const nx = -tan.y / len, ny = tan.x / len;
-      const hw = (startW + (endW - startW) * t) * 0.5;
+      const elbow = material ? .9 * Math.sin(Math.PI*t)**2 : 0;
+      const hw = (startW + (endW - startW) * t) * 0.5 + elbow;
       leftEdge.push({ x: p.x + nx * hw, y: p.y + ny * hw });
       rightEdge.push({ x: p.x - nx * hw, y: p.y - ny * hw });
     }
 
-    const traceLimb = () => {
+    const traceLimb = (roundTip = false) => {
       ctx.beginPath();
       ctx.moveTo(leftEdge[0].x, leftEdge[0].y);
       for (let i = 1; i < leftEdge.length; i++) ctx.lineTo(leftEdge[i].x, leftEdge[i].y);
+      if (roundTip) {
+        const tan = quadTangent(start, control, end, 1), len = Math.max(.001, Math.hypot(tan.x, tan.y));
+        ctx.quadraticCurveTo(end.x + tan.x / len * endW * 1.03, end.y + tan.y / len * endW * 1.03, rightEdge[steps].x, rightEdge[steps].y);
+      }
       for (let i = rightEdge.length - 1; i >= 0; i--) ctx.lineTo(rightEdge[i].x, rightEdge[i].y);
       const tan0 = quadTangent(start, control, end, 0);
       const len0 = Math.max(0.001, Math.hypot(tan0.x, tan0.y));
@@ -2347,6 +2356,45 @@
 
     const pawR = endW * 0.58;
     const lineColor = pal.outline || pal.crease;
+
+    if (material) {
+      traceLimb(true);
+      ctx.save();
+      if (outlineOnly) {
+        if (stateWhiteOutline) {
+          ctx.strokeStyle = WHITE_OUTLINE_CSS; ctx.lineWidth = WHITE_OUTLINE_W * 2;
+          ctx.lineJoin = 'round'; ctx.stroke();
+        }
+        ctx.restore(); return;
+      }
+      const tangent = quadTangent(start, control, end, .5), axis = Math.max(.001, Math.hypot(tangent.x, tangent.y));
+      const center = quadPoint(start, control, end, .5);
+      ctx.fillStyle = material.fur(ctx,center.x,center.y,-tangent.y/axis,tangent.x/axis,(startW+endW)*.28,+!frontPaw);
+      ctx.fill(); ctx.clip();
+      const shoulder = ctx.createLinearGradient(start.x,start.y,center.x,center.y);
+      shoulder.addColorStop(0,'rgba(33,29,29,.95)');
+      shoulder.addColorStop(.40,'rgba(33,29,29,.35)');
+      shoulder.addColorStop(1,'rgba(33,29,29,0)');
+      ctx.fillStyle=shoulder;ctx.fillRect(0,0,360,320);
+      const tip = quadTangent(start, control, end, 1), n = Math.max(.001, Math.hypot(tip.x,tip.y));
+      const ux=tip.x/n, uy=tip.y/n, nx=-uy, ny=ux;
+      const cuff = Math.min(steps-2, Math.max(9, Math.round(steps*(1-endW*.57/Math.max(endW,Math.hypot(end.x-start.x,end.y-start.y))))));
+      ctx.beginPath(); ctx.moveTo(leftEdge[cuff].x,leftEdge[cuff].y);
+      for (let i=cuff+1;i<=steps;i++) ctx.lineTo(leftEdge[i].x,leftEdge[i].y);
+      ctx.quadraticCurveTo(end.x+ux*endW*1.03,end.y+uy*endW*1.03,rightEdge[steps].x,rightEdge[steps].y);
+      for (let i=steps-1;i>=cuff;i--) ctx.lineTo(rightEdge[i].x,rightEdge[i].y);
+      const p=quadPoint(start,control,end,cuff/steps);
+      ctx.quadraticCurveTo(p.x-ux*endW*.24,p.y-uy*endW*.24,leftEdge[cuff].x,leftEdge[cuff].y);
+      ctx.closePath();ctx.fillStyle=material.sock(ctx,end.x,end.y,endW*.60,+!frontPaw);ctx.fill();
+      ctx.strokeStyle=material.edge;ctx.lineWidth=.95;ctx.stroke();
+      ctx.beginPath();
+      for(const s of [-.16,.16]){
+        ctx.moveTo(end.x+endW*(nx*s+ux*.46),end.y+endW*(ny*s+uy*.46));
+        ctx.quadraticCurveTo(end.x+endW*(nx*s+ux*.24),end.y+endW*(ny*s+uy*.24),end.x+endW*(nx*s*.8+ux*.15),end.y+endW*(ny*s*.8+uy*.15));
+      }
+      ctx.lineWidth=.8;ctx.strokeStyle=material.crease;ctx.stroke();
+      ctx.restore(); return;
+    }
 
     if (outlineOnly) {
       if (!stateWhiteOutline) return;
@@ -2557,7 +2605,7 @@
     ctx.restore();
   }
 
-  function drawIdleFrontLeg(ctx, top, bottom, isLeft, skin, outlineOnly = false) {
+  function drawIdleFrontLeg(ctx, top, bottom, isLeft, skin, outlineOnly = false, material) {
     if (isDazedSkin(skin)) {
       const sign = isLeft ? -1 : 1;
       const shoulder = { x: top.x + sign * 2.0, y: top.y + 9.0 };
@@ -2584,9 +2632,30 @@
       ctx.quadraticCurveTo(bottom.x + sign * 7.0, bottom.y + 5.2, bottom.x + sign * 0.8, bottom.y + 5.2);
       ctx.quadraticCurveTo(bottom.x - sign * 6.2, bottom.y + 5.2, iBot.x, iBot.y);
       ctx.quadraticCurveTo(iCtrl.x, iCtrl.y, iTop.x, iTop.y);
+      if(material)ctx.quadraticCurveTo(top.x,top.y-7,oTop.x,oTop.y);
       ctx.closePath();
     };
 
+    if (material) {
+      traceLeg();
+      ctx.fillStyle=material.fur(ctx,(top.x+bottom.x)*.5,(top.y+bottom.y)*.5,1,0,9);
+      ctx.fill();
+      ctx.save();ctx.clip();
+      const fade = ctx.createLinearGradient(top.x,top.y,bottom.x,bottom.y);
+      fade.addColorStop(0,'rgba(28,25,26,.83)');fade.addColorStop(.37,'rgba(28,25,26,0)');
+      ctx.fillStyle=fade;ctx.fillRect(0,0,360,320);
+      ctx.restore();
+      roundedRectPath(ctx,bottom.x-8.3,bottom.y-13.5,16.6,19,7.2);
+      ctx.fillStyle=material.sock(ctx,bottom.x,bottom.y-4,8.8);ctx.fill();
+      ctx.strokeStyle=material.edge;ctx.lineWidth=1.25;ctx.stroke();
+      ctx.beginPath();
+      for(const dx of [-2.7,2.7]){
+        ctx.moveTo(bottom.x+dx,bottom.y+4.3);
+        ctx.quadraticCurveTo(bottom.x+dx-.5,bottom.y+2.4,bottom.x+dx,bottom.y+.7);
+      }
+      ctx.strokeStyle=material.crease;ctx.lineWidth=.78;ctx.stroke();
+      ctx.restore();return;
+    }
     const armSpace = isLeft ? 'leftArm' : 'rightArm';
     const armTex = getPartTextureSource(skin, armSpace);
     if (pal.points) {
@@ -2720,7 +2789,7 @@
     ctx.restore();
   }
 
-  function drawFrontPaws(ctx, seatX, seatY, breath, state, skin, outlineOnly = false) {
+  function drawFrontPaws(ctx, seatX, seatY, breath, state, skin, outlineOnly = false, material) {
     const bd = getBuild(skin);
     const bw = skin.shape.bodyWidth;
     const hs = skin.shape.headScale || 1;
@@ -2758,21 +2827,21 @@
 
     const elbowFlare = (armLen - 1.0) * 18.0;
     if (lDist < 6.0 && !state.leftPawActive) {
-      if (lieS < 0.78) drawIdleFrontLeg(ctx, lIdleTop, { x: seatX - idleBotX, y: idleBotY }, true, skin, outlineOnly);
+      if (lieS < 0.78) drawIdleFrontLeg(ctx, lIdleTop, { x: seatX - idleBotX, y: idleBotY }, true, skin, outlineOnly, material);
     } else {
       const bend = state.cat25Coat === true && state.cat25MouseReach === true
         ? Math.max(0, Math.min(1, (Math.abs(lPos.x-ls.x)-18)/34)) : 0;
-      const mid = { x: (ls.x + lPos.x) * 0.5 - 6 - elbowFlare - 4*bend,
-        y: (ls.y + lPos.y) * 0.5 - 6 + elbowFlare * 0.4 + 12*bend };
+      const mid = { x: (ls.x + lPos.x) * 0.5 - 6 - elbowFlare + (material?7:-4)*bend,
+        y: (ls.y + lPos.y) * 0.5 - 6 + elbowFlare * 0.4 + (material?23:12)*bend };
       // Arc the elbow with no change to the actual mouse/paw contact point.
-      drawLimb(ctx, ls, mid, lPos, bd.limbStartW, bd.limbEndW, false, 0.78, skin, true, outlineOnly);
+      drawLimb(ctx, ls, mid, lPos, bd.limbStartW, bd.limbEndW, false, 0.78, skin, true, outlineOnly, material);
     }
 
     if (rDist < 6.0 && !state.rightPawActive) {
-      if (lieS < 0.78) drawIdleFrontLeg(ctx, rIdleTop, { x: seatX + idleBotX, y: idleBotY }, false, skin, outlineOnly);
+      if (lieS < 0.78) drawIdleFrontLeg(ctx, rIdleTop, { x: seatX + idleBotX, y: idleBotY }, false, skin, outlineOnly, material);
     } else {
       const mid = { x: (rs.x + rPos.x) * 0.5 + 4 + elbowFlare, y: (rs.y + rPos.y) * 0.5 - 6 + elbowFlare * 0.4 };
-      drawLimb(ctx, rs, mid, rPos, bd.limbStartW, bd.limbEndW, true, 0.78, skin, true, outlineOnly);
+      drawLimb(ctx, rs, mid, rPos, bd.limbStartW, bd.limbEndW, true, 0.78, skin, true, outlineOnly, material);
     }
   }
 
@@ -5187,7 +5256,7 @@
   }
 
   // --- Universal Front-Facing Long-Cat Scruff-Lifted Drag Pose (1:1 front body/arm mapping, carries keyboard & mouse/tablet) ---
-  function drawNativeScruffDragCat(ctx, state, skin, eyeThemeName, lift, kbThemeName, hideDesk = false) {
+  function drawNativeScruffDragCat(ctx, state, skin, eyeThemeName, lift, kbThemeName, hideDesk = false, material) {
     const carry = hideDesk ? 0.22 : smoothstep(0, 0.90, lift);
     const liftS = smoothstep(0, 1, lift);
     let startle;
@@ -5482,104 +5551,112 @@
       ctx.save();
       traceLimbFill(limb);
       ctx.clip();
-      const grad = ctx.createLinearGradient(limb.root.x, limb.root.y, limb.tip.x, limb.tip.y);
-      let usedTransparentFrontFill = false;
-      if (isDazed) {
-        grad.addColorStop(0.0, '#E3C99F');
-        grad.addColorStop(1.0, '#C8A77A');
-      } else if (skin.colorpoint) {
-        const mid = pal.pointsMid || pal.legs;
-        grad.addColorStop(0.0, rgbaToCss(pal.body));
-        grad.addColorStop(0.20, rgbaToCss(pal.body));
-        grad.addColorStop(0.54, rgbaToCss(mid));
-        grad.addColorStop(0.88, rgbaToCss(pal.paws));
-      } else if (limb.armSpace && skin.partGradients && skin.partGradients[limb.armSpace]) {
-        const lg = skin.partGradients[limb.armSpace];
-        grad.addColorStop(0.0, rgbaToCss(lg.from));
-        grad.addColorStop(clamp(lg.stop || 0.5, 0.1, 0.9), rgbaToCss(lg.to));
-        grad.addColorStop(1.0, rgbaToCss(lg.to));
-      } else if (!limb.isBehindBody) {
-        // Match seated drawIdleFrontLeg 1:1 (transparent shoulder fade into legs, then arm marks/texture, then paw cuff)
-        if (limb.armSpace && !(skin.partGradients && skin.partGradients[limb.armSpace]) && skin.idleLegsTinted !== false) {
-          grad.addColorStop(0.04, rgbaToCss(pal.legs, 0));
-          grad.addColorStop(0.32, rgbaToCss(pal.legs));
-          grad.addColorStop(1.0, rgbaToCss(pal.legs));
-          usedTransparentFrontFill = true;
-        } else {
-          ctx.fillStyle = rgbaToCss(pal.belly || pal.body);
-          ctx.fillRect(0, 0, 360, 320);
-          usedTransparentFrontFill = true;
-        }
+      if(material){
+        const x=(limb.root.x+limb.tip.x)/2,y=(limb.root.y+limb.tip.y)/2,d=Number(Boolean(limb.isBehindBody));
+        ctx.fillStyle=material.fur(ctx,x,y,-gGeo.uy,gGeo.ux,gGeo.r0,d);ctx.fillRect(0,0,360,320);
+        const r=gGeo.r1;
+        ctx.fillStyle=material.sock(ctx,limb.tip.x,limb.tip.y,r*1.1,d);
+        ctx.beginPath();ctx.ellipse(limb.tip.x+gGeo.ux*r*.28,limb.tip.y+gGeo.uy*r*.28,r*1.06,r*.90,Math.atan2(gGeo.uy,gGeo.ux),0,Math.PI*2);ctx.fill();
       } else {
-        const legCol = pal.hindLeg || pal.legs;
-        const pawCol = pal.hindPaw || pal.paws;
-        grad.addColorStop(0.22, rgbaToCss(legCol));
-        grad.addColorStop(0.75, rgbaToCss(pawCol));
-      }
-      if (!usedTransparentFrontFill || (limb.armSpace && !(skin.partGradients && skin.partGradients[limb.armSpace]) && skin.idleLegsTinted !== false)) {
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, 360, 320);
-      }
-
-      // Map custom leftArm / rightArm / hindLeg regions & marks directly onto the dangling limbs!
-      const dragLimbTex = limb.armSpace ? getPartTextureSource(skin, limb.armSpace) : null;
-      if (limb.armSpace && skin.hasPartArt && skin.hasPartArt(limb.armSpace)) {
-        const sign = limb.armSpace === 'leftArm' ? -1 : ((limb.armSpace === 'hindLeg' && limb.bendX < 0) ? -1 : 1);
-        const armMap = (p) => {
-          const t = clamp(p.x / 100.0, 0, 1);
-          const omt = 1 - t;
-          const lx = omt * omt * gGeo.p0L.x + 2 * omt * t * gGeo.midL.x + t * t * gGeo.p1L.x;
-          const ly = omt * omt * gGeo.p0L.y + 2 * omt * t * gGeo.midL.y + t * t * gGeo.p1L.y;
-          const rx = omt * omt * gGeo.p0R.x + 2 * omt * t * gGeo.midR.x + t * t * gGeo.p1R.x;
-          const ry = omt * omt * gGeo.p0R.y + 2 * omt * t * gGeo.midR.y + t * t * gGeo.p1R.y;
-          const cx = (lx + rx) * 0.5, cy = (ly + ry) * 0.5;
-          const hx = (rx - lx) * 0.5, hy = (ry - ly) * 0.5;
-          const u = sign * (p.y / 10.0);
-          return { x: cx + hx * u, y: cy + hy * u };
-        };
-        for (const r of skin.regions) if (r.space === limb.armSpace) drawRegion(ctx, r, armMap);
-        for (const mk of skin.marks) if (mk.space === limb.armSpace) drawMark(ctx, mk, 'round', armMap);
-      }
-      if (dragLimbTex && limb.armSpace) {
-        const sign = limb.armSpace === 'leftArm' ? -1 : ((limb.armSpace === 'hindLeg' && limb.bendX < 0) ? -1 : 1);
-        const samples = [];
-        const dxD = limb.tip.x - limb.root.x, dyD = limb.tip.y - limb.root.y;
-        const lenD = Math.max(1, Math.hypot(dxD, dyD));
-        const uxD = dxD / lenD, uyD = dyD / lenD;
-        const spanScale = lenD / 100.0;
-        const steps = 16;
-        for (let i = 0; i <= steps; i++) {
-          const xCoord = PART_UV.limb.x0 + (i / steps) * (PART_UV.limb.x1 - PART_UV.limb.x0);
-          const tRaw = xCoord / 100.0;
-          const tC = clamp(tRaw, 0, 1);
-          const omt = 1 - tC;
-          const lx = omt * omt * gGeo.p0L.x + 2 * omt * tC * gGeo.midL.x + tC * tC * gGeo.p1L.x;
-          const ly = omt * omt * gGeo.p0L.y + 2 * omt * tC * gGeo.midL.y + tC * tC * gGeo.p1L.y;
-          const rx = omt * omt * gGeo.p0R.x + 2 * omt * tC * gGeo.midR.x + tC * tC * gGeo.p1R.x;
-          const ry = omt * omt * gGeo.p0R.y + 2 * omt * tC * gGeo.midR.y + tC * tC * gGeo.p1R.y;
-          let cx = (lx + rx) * 0.5, cy = (ly + ry) * 0.5;
-          if (tRaw < 0) { cx += uxD * (tRaw * 100.0) * spanScale; cy += uyD * (tRaw * 100.0) * spanScale; }
-          else if (tRaw > 1) { cx += uxD * ((tRaw - 1) * 100.0) * spanScale; cy += uyD * ((tRaw - 1) * 100.0) * spanScale; }
-          const hx = (rx - lx) * 0.5 * 1.4 * sign, hy = (ry - ly) * 0.5 * 1.4 * sign;
-          samples.push({ left: { x: cx + hx, y: cy + hy }, right: { x: cx - hx, y: cy - hy }, xCoord });
+        const grad = ctx.createLinearGradient(limb.root.x, limb.root.y, limb.tip.x, limb.tip.y);
+        let usedTransparentFrontFill = false;
+        if (isDazed) {
+          grad.addColorStop(0.0, '#E3C99F');
+          grad.addColorStop(1.0, '#C8A77A');
+        } else if (skin.colorpoint) {
+          const mid = pal.pointsMid || pal.legs;
+          grad.addColorStop(0.0, rgbaToCss(pal.body));
+          grad.addColorStop(0.20, rgbaToCss(pal.body));
+          grad.addColorStop(0.54, rgbaToCss(mid));
+          grad.addColorStop(0.88, rgbaToCss(pal.paws));
+        } else if (limb.armSpace && skin.partGradients && skin.partGradients[limb.armSpace]) {
+          const lg = skin.partGradients[limb.armSpace];
+          grad.addColorStop(0.0, rgbaToCss(lg.from));
+          grad.addColorStop(clamp(lg.stop || 0.5, 0.1, 0.9), rgbaToCss(lg.to));
+          grad.addColorStop(1.0, rgbaToCss(lg.to));
+        } else if (!limb.isBehindBody) {
+          // Match seated drawIdleFrontLeg 1:1 (transparent shoulder fade into legs, then arm marks/texture, then paw cuff)
+          if (limb.armSpace && !(skin.partGradients && skin.partGradients[limb.armSpace]) && skin.idleLegsTinted !== false) {
+            grad.addColorStop(0.04, rgbaToCss(pal.legs, 0));
+            grad.addColorStop(0.32, rgbaToCss(pal.legs));
+            grad.addColorStop(1.0, rgbaToCss(pal.legs));
+            usedTransparentFrontFill = true;
+          } else {
+            ctx.fillStyle = rgbaToCss(pal.belly || pal.body);
+            ctx.fillRect(0, 0, 360, 320);
+            usedTransparentFrontFill = true;
+          }
+        } else {
+          const legCol = pal.hindLeg || pal.legs;
+          const pawCol = pal.hindPaw || pal.paws;
+          grad.addColorStop(0.22, rgbaToCss(legCol));
+          grad.addColorStop(0.75, rgbaToCss(pawCol));
         }
-        blitStripMesh(ctx, dragLimbTex, samples, PART_UV.limb);
-      }
-      // Seated-consistent paw cuff overlay AFTER arm marks (matches desktop drawDragLimb & drawIdleFrontLeg)
-      if (!dragLimbTex && !isDazed && !skin.colorpoint && !limb.isBehindBody &&
-          limb.armSpace && !(skin.partGradients && skin.partGradients[limb.armSpace]) &&
-          !sameColor(pal.paws, pal.legs)) {
-        const cuffGrad = ctx.createLinearGradient(limb.root.x, limb.root.y, limb.tip.x, limb.tip.y);
-        cuffGrad.addColorStop(0.74, rgbaToCss(pal.paws, 0));
-        cuffGrad.addColorStop(0.85, rgbaToCss(pal.paws));
-        cuffGrad.addColorStop(1.0, rgbaToCss(pal.paws));
-        ctx.fillStyle = cuffGrad;
-        ctx.fillRect(0, 0, 360, 320);
+        if (!usedTransparentFrontFill || (limb.armSpace && !(skin.partGradients && skin.partGradients[limb.armSpace]) && skin.idleLegsTinted !== false)) {
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, 360, 320);
+        }
+
+        // Map custom leftArm / rightArm / hindLeg regions & marks directly onto the dangling limbs!
+        const dragLimbTex = limb.armSpace ? getPartTextureSource(skin, limb.armSpace) : null;
+        if (limb.armSpace && skin.hasPartArt && skin.hasPartArt(limb.armSpace)) {
+          const sign = limb.armSpace === 'leftArm' ? -1 : ((limb.armSpace === 'hindLeg' && limb.bendX < 0) ? -1 : 1);
+          const armMap = (p) => {
+            const t = clamp(p.x / 100.0, 0, 1);
+            const omt = 1 - t;
+            const lx = omt * omt * gGeo.p0L.x + 2 * omt * t * gGeo.midL.x + t * t * gGeo.p1L.x;
+            const ly = omt * omt * gGeo.p0L.y + 2 * omt * t * gGeo.midL.y + t * t * gGeo.p1L.y;
+            const rx = omt * omt * gGeo.p0R.x + 2 * omt * t * gGeo.midR.x + t * t * gGeo.p1R.x;
+            const ry = omt * omt * gGeo.p0R.y + 2 * omt * t * gGeo.midR.y + t * t * gGeo.p1R.y;
+            const cx = (lx + rx) * 0.5, cy = (ly + ry) * 0.5;
+            const hx = (rx - lx) * 0.5, hy = (ry - ly) * 0.5;
+            const u = sign * (p.y / 10.0);
+            return { x: cx + hx * u, y: cy + hy * u };
+          };
+          for (const r of skin.regions) if (r.space === limb.armSpace) drawRegion(ctx, r, armMap);
+          for (const mk of skin.marks) if (mk.space === limb.armSpace) drawMark(ctx, mk, 'round', armMap);
+        }
+        if (dragLimbTex && limb.armSpace) {
+          const sign = limb.armSpace === 'leftArm' ? -1 : ((limb.armSpace === 'hindLeg' && limb.bendX < 0) ? -1 : 1);
+          const samples = [];
+          const dxD = limb.tip.x - limb.root.x, dyD = limb.tip.y - limb.root.y;
+          const lenD = Math.max(1, Math.hypot(dxD, dyD));
+          const uxD = dxD / lenD, uyD = dyD / lenD;
+          const spanScale = lenD / 100.0;
+          const steps = 16;
+          for (let i = 0; i <= steps; i++) {
+            const xCoord = PART_UV.limb.x0 + (i / steps) * (PART_UV.limb.x1 - PART_UV.limb.x0);
+            const tRaw = xCoord / 100.0;
+            const tC = clamp(tRaw, 0, 1);
+            const omt = 1 - tC;
+            const lx = omt * omt * gGeo.p0L.x + 2 * omt * tC * gGeo.midL.x + tC * tC * gGeo.p1L.x;
+            const ly = omt * omt * gGeo.p0L.y + 2 * omt * tC * gGeo.midL.y + tC * tC * gGeo.p1L.y;
+            const rx = omt * omt * gGeo.p0R.x + 2 * omt * tC * gGeo.midR.x + tC * tC * gGeo.p1R.x;
+            const ry = omt * omt * gGeo.p0R.y + 2 * omt * tC * gGeo.midR.y + tC * tC * gGeo.p1R.y;
+            let cx = (lx + rx) * 0.5, cy = (ly + ry) * 0.5;
+            if (tRaw < 0) { cx += uxD * (tRaw * 100.0) * spanScale; cy += uyD * (tRaw * 100.0) * spanScale; }
+            else if (tRaw > 1) { cx += uxD * ((tRaw - 1) * 100.0) * spanScale; cy += uyD * ((tRaw - 1) * 100.0) * spanScale; }
+            const hx = (rx - lx) * 0.5 * 1.4 * sign, hy = (ry - ly) * 0.5 * 1.4 * sign;
+            samples.push({ left: { x: cx + hx, y: cy + hy }, right: { x: cx - hx, y: cy - hy }, xCoord });
+          }
+          blitStripMesh(ctx, dragLimbTex, samples, PART_UV.limb);
+        }
+        // Seated-consistent paw cuff overlay AFTER arm marks (matches desktop drawDragLimb & drawIdleFrontLeg)
+        if (!dragLimbTex && !isDazed && !skin.colorpoint && !limb.isBehindBody &&
+            limb.armSpace && !(skin.partGradients && skin.partGradients[limb.armSpace]) &&
+            !sameColor(pal.paws, pal.legs)) {
+          const cuffGrad = ctx.createLinearGradient(limb.root.x, limb.root.y, limb.tip.x, limb.tip.y);
+          cuffGrad.addColorStop(0.74, rgbaToCss(pal.paws, 0));
+          cuffGrad.addColorStop(0.85, rgbaToCss(pal.paws));
+          cuffGrad.addColorStop(1.0, rgbaToCss(pal.paws));
+          ctx.fillStyle = cuffGrad;
+          ctx.fillRect(0, 0, 360, 320);
+        }
       }
       ctx.restore();
 
       ctx.save();
-      ctx.strokeStyle = limbInkCss;
+      ctx.strokeStyle = material ? material.edge : limbInkCss;
       ctx.lineWidth = isBlackRim ? 1.15 : 1.2;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
@@ -7759,6 +7836,7 @@
 
   function drawScene(ctx, skin, state, options) {
     const opts = options || {};
+    const material = state.cat25Coat === true && isClassicBlackRim(skin) ? opts.limbMaterial : undefined;
     const kbTheme = opts.kbTheme || 'classicMilk';
     const eyeTheme = opts.eyeTheme || (skin.colorpoint ? 'siameseBlue' : 'neonChartreuse');
     stateWhiteOutline = opts.whiteOutline === true;
@@ -7809,7 +7887,7 @@
 
     const scruff = clamp(state.scruffDrag || 0, 0, 1);
     if (scruff > 0.005) {
-      const xforms = drawNativeScruffDragCat(ctx, state, skin, eyeTheme, scruff, kbTheme, opts.hideDesk);
+      const xforms = drawNativeScruffDragCat(ctx, state, skin, eyeTheme, scruff, kbTheme, opts.hideDesk, material);
       drawSparkles(ctx, state);
       drawFloatingBadges(ctx, state);
       if (typeof opts.editDecorationIndex === 'number' && opts.editDecorationIndex >= 0 &&
@@ -7892,10 +7970,10 @@
       ctx.clip();
       if (stateWhiteOutline) {
         drawEarsLayer(true);
-        drawUnifiedSilhouette(ctx, seatX, seatY, headCenter, breath, state, skin, true);
+        drawUnifiedSilhouette(ctx, seatX, seatY, headCenter, breath, state, skin, true, material);
       }
       drawEarsLayer(false);
-      drawUnifiedSilhouette(ctx, seatX, seatY, headCenter, breath, state, skin, false);
+      drawUnifiedSilhouette(ctx, seatX, seatY, headCenter, breath, state, skin, false, material);
       drawHeadFeatures(ctx, headCenter, state, eyeTheme, skin);
       ctx.restore(); // pose transform
       ctx.restore(); // canvas scale
@@ -7915,7 +7993,7 @@
         y: hip.y + (rawT.y - hip.y) * hlReach
       };
       const mid = { x: (hip.x + target.x) * 0.5 + 10 * hlReach, y: (hip.y + target.y) * 0.5 - 8 * hlReach };
-      drawLimb(ctx, hip, mid, target, 15.0 * hlW, 12.0 * hlW, true, 0.85 * state.hindFootActive, skin, false, outlineOnly);
+      drawLimb(ctx, hip, mid, target, 15.0 * hlW, 12.0 * hlW, true, 0.85 * state.hindFootActive, skin, false, outlineOnly, material);
     };
 
     // Pass 1: Universal sticker-style outer white outline for ALL skins
@@ -7924,9 +8002,9 @@
       if (holdingGamepad) drawGamepadTail(ctx, seatX, seatY, state, skin, false, true);
       else drawTail(ctx, seatX, seatY, state, skin, true);
       drawEarsLayer(true);
-      drawUnifiedSilhouette(ctx, seatX, seatY, headCenter, breath, state, skin, true);
+      drawUnifiedSilhouette(ctx, seatX, seatY, headCenter, breath, state, skin, true, material);
       if (!holdingGamepad) drawHindFootLayer(true);
-      drawFrontPaws(ctx, seatX, seatY, breath, state, skin, true);
+      drawFrontPaws(ctx, seatX, seatY, breath, state, skin, true, material);
     }
 
     if (isDazedSkin(skin)) {
@@ -7948,18 +8026,18 @@
     // 3D ears
     drawEarsLayer(false);
 
-    drawUnifiedSilhouette(ctx, seatX, seatY, headCenter, breath, state, skin, false);
+    drawUnifiedSilhouette(ctx, seatX, seatY, headCenter, breath, state, skin, false, material);
 
     if (holdingGamepad) {
       // Paws grip the pad, the pad sits over them, and the coiled tail crosses its front.
-      drawFrontPaws(ctx, seatX, seatY, breath, state, skin);
+      drawFrontPaws(ctx, seatX, seatY, breath, state, skin, false, material);
       drawGamepad(ctx, seatX, state, stateWhiteOutline);
       drawGamepadTail(ctx, seatX, seatY, state, skin, true, false);
     } else {
       drawHindFootLayer(false);
 
       // Front arms/paws emerge from shoulders underneath neck accessories (collar/scarf/bowtie)
-      drawFrontPaws(ctx, seatX, seatY, breath, state, skin);
+      drawFrontPaws(ctx, seatX, seatY, breath, state, skin, false, material);
       if (holdingStylus) {
         drawHeldStylus(ctx, state, kbTheme);
       }

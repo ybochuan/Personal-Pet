@@ -1,3 +1,4 @@
+import {cat25LimbMaterial} from './cat25-limb-material.ts'
 import type {WindowFrame} from './window-choreography.ts'
 import type {EdgeDock} from './edge-dock.ts'
 
@@ -111,7 +112,7 @@ function fur(c:FurColor|undefined,fallback:string){
 
 // The wrist is behind the edge. A single continuous cap with three rounded
 // lobes rolls over it; only the two short creases separate the toes.
-function curledTip(ctx:CanvasRenderingContext2D,palette:GripPalette|undefined,pressure:number){
+function curledTip(ctx:CanvasRenderingContext2D,palette:GripPalette|undefined,pressure:number,unified=false,depth=0){
   const base=fur(palette?.paws,'#fff8ed')
   const light=ctx.createRadialGradient(-3,-4,1,-2,-4,16)
   light.addColorStop(0,base)
@@ -128,8 +129,8 @@ function curledTip(ctx:CanvasRenderingContext2D,palette:GripPalette|undefined,pr
   ctx.bezierCurveTo(1.8,11,-1.8,11,-4.2,9)
   ctx.bezierCurveTo(-8.6,10.1,-12.5,7.1,-12.6,1)
   ctx.closePath()
-  ctx.fillStyle=light;ctx.fill()
-  ctx.strokeStyle='#282329';ctx.lineWidth=1.45;ctx.stroke()
+  ctx.fillStyle=unified?cat25LimbMaterial.sock(ctx,0,0,12.5,depth):light;ctx.fill()
+  ctx.strokeStyle=unified?cat25LimbMaterial.edge:'#282329';ctx.lineWidth=1.45;ctx.stroke()
   ctx.beginPath()
   for(const s of [-1,1]){
     ctx.moveTo(s*4.2,8.7)
@@ -141,7 +142,7 @@ function curledTip(ctx:CanvasRenderingContext2D,palette:GripPalette|undefined,pr
 }
 
 export function drawDockGrip(ctx:CanvasRenderingContext2D,pose:Pick<ReturnType<typeof headPose>,'gripHigh'|'gripLow'>,
-  side:CharacterDock['side'],palette?:GripPalette,exitProgress=0){
+  side:CharacterDock['side'],palette?:GripPalette,exitProgress=0,unified=false){
   const exit=1-ease(exitProgress,0,.23)
   if(exit<=0)return
   const d=side==='left'?1:-1
@@ -159,7 +160,7 @@ export function drawDockGrip(ctx:CanvasRenderingContext2D,pose:Pick<ReturnType<t
         ctx.globalAlpha=ease(strength,0,.17)
         ctx.translate(-10.5+13.5*strength,y+(1-amount)*4)
         ctx.rotate(-Math.PI/2+(y===90?1:-1)*(.06+.21*(1-amount)))
-        curledTip(ctx,palette,strength)
+        curledTip(ctx,palette,strength,unified,Number(y===165))
       }finally{ctx.restore()}
     }
   }finally{ctx.restore()}
@@ -167,7 +168,7 @@ export function drawDockGrip(ctx:CanvasRenderingContext2D,pose:Pick<ReturnType<t
 
 // Frontmost layer over the real sill: both toe caps start on the seam, then
 // the near toes settle just before the far ones. No duplicate forearm layer.
-export function drawWindowTopGrip(ctx:CanvasRenderingContext2D,frame:WindowFrame,palette?:GripPalette){
+export function drawWindowTopGrip(ctx:CanvasRenderingContext2D,frame:WindowFrame,palette?:GripPalette,unified=false){
   if(!frame.stage.startsWith('top-'))return
   const cat=frame.cat
   for(const paw of [cat.leftPaw,cat.rightPaw]){
@@ -177,7 +178,7 @@ export function drawWindowTopGrip(ctx:CanvasRenderingContext2D,frame:WindowFrame
       ctx.setTransform(ctx.canvas.width/360,0,0,ctx.canvas.height/320,0,0)
       ctx.translate(paw.x,paw.y+(frame.rigOffsetY??0))
       ctx.scale(.86+.14*contact,.73+.27*contact)
-      curledTip(ctx,palette,Math.min(1,contact*(.75+.25*ease(cat.headOffsetY,0,13))))
+      curledTip(ctx,palette,Math.min(1,contact*(.75+.25*ease(cat.headOffsetY,0,13))),unified,Number(paw===cat.rightPaw))
     }finally{ctx.restore()}
   }
 }

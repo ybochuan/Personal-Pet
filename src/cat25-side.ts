@@ -1,3 +1,4 @@
+import {cat25LimbMaterial as material} from './cat25-limb-material.ts'
 import {paintCatContact} from './cat25-contact.ts'
 import {cat25Step} from './cat25-gait.ts'
 
@@ -159,11 +160,11 @@ export function drawCat25Side(ctx: CanvasRenderingContext2D, pose: Cat25SidePose
       ctx.bezierCurveTo(root + 37, top - 40, root - 21, top - 42, root - 23, top - 6)
     }
     if (outline) { stroke(rim, 3.6); return }
-    const fur = gradient(ctx.createLinearGradient(...pt(-27, -25), ...pt(29, -25)),
-      [0, '#0b0a0d'], [.23, '#181619'], [.58, '#201e20'], [.82, '#1c1a1b'], [1, '#141315'])
-    const sock = gradient(ctx.createRadialGradient(...pt(-4, -4), 2, ...pt(-5, -3), 26),
-      [0, '#fffbf6'], [.54, '#f8f2eb'], [1, '#b7aaa0'])
-    fill(far && rear ? '#0f0e11' : fur)
+    const localLight = -direction
+    const mid = pt(0, -32)
+    const width = Math.max(1,24*size)
+    const sock = material.sock(ctx,...pt(0,2),20*size,Number(far),localLight)
+    fill(material.fur(ctx,...mid,cos/size,sin/size,width,Number(far),localLight))
     ctx.save()
     ctx.clip()
     ctx.beginPath()
@@ -172,18 +173,17 @@ export function drawCat25Side(ctx: CanvasRenderingContext2D, pose: Cat25SidePose
     ctx.lineTo(...pt(27, 20))
     ctx.lineTo(...pt(-25, 20))
     fill(sock)
-    if (far) fill('rgba(50,34,26,' + .28 * (rear ? 1 : view) + ')')
     for (const toe of [-9, 3]) {
       ctx.beginPath()
       ctx.moveTo(...pt(toe, 18))
       ctx.quadraticCurveTo(...pt(toe - 3, 11), ...pt(toe - 1, 5))
-      stroke('#3828228c', 1.3)
+      stroke(material.crease, 1.3)
     }
     ctx.restore()
     ctx.beginPath()
     ctx.moveTo(...pt(-16, -18))
     toes()
-    stroke('#201a1d', 1.6)
+    stroke(material.edge, 1.6)
   }
 
   function eye(x: number, y: number, width: number, yaw: number) {

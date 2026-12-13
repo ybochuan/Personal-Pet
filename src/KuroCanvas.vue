@@ -30,6 +30,7 @@ import {cat25Locomotion} from './cat25-gait'
 import {frontContacts,paintCatContact} from './cat25-contact'
 const paintContact=(ctx:CanvasRenderingContext2D,...pose:Parameters<typeof frontContacts>)=>paintCatContact(ctx,frontContacts(...pose))
 import {drawCat25Side,type Cat25SidePose} from './cat25-side'
+import {cat25LimbMaterial} from './cat25-limb-material'
 import {applyCat25SceneDepth} from './cat25-scene-depth'
 import {windowEdgeFrame} from './window-edge-acting'
 import type {EdgeAction} from './window-edge-bridge'
@@ -61,6 +62,8 @@ const node=ref<HTMLCanvasElement>()
 const reduced=window.matchMedia('(prefers-reduced-motion: reduce)')
 const api=window as unknown as {KuroRenderer:Renderer;KuroSpec:{resolveSkin(data:unknown):unknown}}
 const renderer=api.KuroRenderer
+const drawCatFrame=(ctx:CanvasRenderingContext2D,skin:unknown,state:State,opts:object)=>
+ renderer.drawScene(ctx,skin,state,{...opts,limbMaterial:cat25LimbMaterial})
 const emit=defineEmits<{skinFallback:[];occasionShown:[OccasionScene];trustReceipt:[kind:'retreat'|'intent'|'bottom'|'care',id:number|string]}>()
 let lastPainted: {at:number;bodyShiftX:number;earFold:number}|undefined
 let recoilSide=1,recoilStart=-Infinity
@@ -109,7 +112,7 @@ function weatherComposite(main:CanvasRenderingContext2D,w:NonNullable<ReturnType
  const pose=weatherFairPose(id,t,intensity)??weatherRainPose(id,t,intensity)??weatherSnowPose(id,t,intensity)
  const options={kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,hideDesk:true,paintContact}
  const built={...state,bodySquash:1,leftPawActive:false,rightPawActive:false,...pose,cat25Coat:cat25Enabled.value}
- renderer.drawScene(catCtx,skin,cat25Enabled.value?applyCat25SceneDepth(built,'weather',t,still,id):built,options)
+ drawCatFrame(catCtx,skin,cat25Enabled.value?applyCat25SceneDepth(built,'weather',t,still,id):built,options)
  main.save();main.setTransform(1,0,0,1,0,0);main.clearRect(0,0,width,height)
  const draw=(layer:'back'|'front')=>{
   if(drawWeatherFair(main,id,t,width,height,layer,intensity,isDay))return
@@ -128,7 +131,7 @@ function occasionComposite(main:CanvasRenderingContext2D, move:OccasionFrame, sk
  const fixed={...renderer.createDefaultState(),headOffsetY:0,leftPawActive:false,rightPawActive:false,...move.pose,cat25Coat:cat25Enabled.value}
  const occasion=props.occasion
  const applied=cat25Enabled.value&&occasion?applyCat25SceneDepth(fixed,'occasion',(performance.now()-occasion.started)/move.ms,still,occasion.id):fixed
- renderer.drawScene(catCtx,skin,applied,{kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,hideDesk:true,paintContact})
+ drawCatFrame(catCtx,skin,applied,{kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,hideDesk:true,paintContact})
  main.save()
  try{
   main.setTransform(1,0,0,1,0,0);main.clearRect(0,0,width,height)
@@ -184,12 +187,12 @@ function draw(now:number,first=false){
   }:base
   if(pose){
    if(!exit)lastDockPose=base
-   const anchor=renderer.drawScene(ctx,selected.value.skin,{...renderer.createDefaultState(),...pose,cat25Coat:cat25Enabled.value},
+   const anchor=drawCatFrame(ctx,selected.value.skin,{...renderer.createDefaultState(),...pose,cat25Coat:cat25Enabled.value},
     {kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,hideDesk:true})
    const maskPose=exit?{headTilt:Number(pose.headTilt),bodyShiftX:Number(pose.bodyShiftX)}:pose as NonNullable<typeof base>
    maskDockPeek(ctx,anchor?.headCenter,maskPose,props.dock.side,exit?.progress)
    const grip=exit?lastExitStart:base
-   if(grip)drawDockGrip(ctx,grip,props.dock.side,(selected.value.skin as {palette?:Parameters<typeof drawDockGrip>[3]}).palette,exit?.progress)
+   if(grip)drawDockGrip(ctx,grip,props.dock.side,(selected.value.skin as {palette?:Parameters<typeof drawDockGrip>[3]}).palette,exit?.progress,cat25Enabled.value)
    if(exit&&cat25Enabled.value){
     const side=cat25Locomotion('walk',t,exit.side==='left'?1:-1,still)
     const entered=Math.min(1,Math.max(0,(t-.18)/.16))
@@ -206,7 +209,7 @@ function draw(now:number,first=false){
   trustTrace=null;clearStageMarkers()
   const face=trustFace({eyeGazeX:roam.gait.gaze},props.trustBlocked?undefined:props.trustSnapshot,props.trustSide??1,1)
   const gait={...roam.gait,gaze:Number(face.eyeGazeX)}
-  renderer.drawScene(ctx,selected.value.skin,{...renderer.createDefaultState(),...face,cat25Coat:true,headYaw:gait.gaze*.48,
+  drawCatFrame(ctx,selected.value.skin,{...renderer.createDefaultState(),...face,cat25Coat:true,headYaw:gait.gaze*.48,
    headTilt:gait.lean*.12,eyeGazeX:gait.gaze,blinkProgress:gait.blink,hideSleepMarks:true,
    headOffsetY:roam.stage==='turn'?5*(1-gait.weight)*Math.min(1,Math.abs(gait.lean)*4):0},
    {kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,hideDesk:true,paintContact})
@@ -221,7 +224,7 @@ function draw(now:number,first=false){
    trustTrace=null;clearStageMarkers()
    const pose=cat25Locomotion(rehearsal.mode,t,rehearsal.direction,still)
    const skin=selected.value.skin
-   renderer.drawScene(ctx,skin,{...renderer.createDefaultState(),cat25Coat:true,headYaw:pose.gaze*.48,
+   drawCatFrame(ctx,skin,{...renderer.createDefaultState(),cat25Coat:true,headYaw:pose.gaze*.48,
     headTilt:pose.lean*.12,eyeGazeX:pose.gaze,blinkProgress:pose.blink,hideSleepMarks:true},
     {kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,hideDesk:true,paintContact})
    paintCat25Side(ctx,{...pose,returnToIdle:pose.settle},pose.weight)
@@ -394,8 +397,8 @@ function draw(now:number,first=false){
    try{supportCtx.translate(0,topOffset);return paint()}finally{supportCtx.restore()}
  }
  if(topOffset)ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height)
- const anchor=topOffset?drawAtSupport(()=>renderer.drawScene(supportCtx,skin,rendered,{kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,paintPropMaterial,paintContact,...desk}))
-  :renderer.drawScene(ctx,skin,rendered,{kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,paintPropMaterial,paintContact,...desk})
+ const anchor=topOffset?drawAtSupport(()=>drawCatFrame(supportCtx,skin,rendered,{kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,paintPropMaterial,paintContact,...desk}))
+  :drawCatFrame(ctx,skin,rendered,{kbTheme:'classicMilk',eyeTheme:'neonChartreuse',whiteOutline:true,eyeScale:1.14,paintPropMaterial,paintContact,...desk})
  if(anchor&&!appearanceBlocked&&!still&&!document.hidden){
   lastPainted={at:now,bodyShiftX:Number(rendered.bodyShiftX)||0,earFold:Number(rendered.earFold)||0}
  }else trustTrace=null
@@ -419,7 +422,7 @@ function draw(now:number,first=false){
   receiptCare=care.id;emit('trustReceipt','care',care.id)
  }
  if(windowPose)drawWindowProp(ctx,windowPose)
- if(windowPose&&physicalEdge?.event.kind==='top')drawWindowTopGrip(ctx,windowPose,(selected.value.skin as {palette?:Parameters<typeof drawDockGrip>[3]}).palette)
+ if(windowPose&&physicalEdge?.event.kind==='top')drawWindowTopGrip(ctx,windowPose,(selected.value.skin as {palette?:Parameters<typeof drawDockGrip>[3]}).palette,cat25Enabled.value)
  if(windowPose&&physicalEdge?.event.kind==='top'&&physicalEdge.event.contact&&props.showWindowLedge){
   const y=physicalEdge.event.contact.v*320
   ctx.save()

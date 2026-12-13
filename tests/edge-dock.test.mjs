@@ -102,3 +102,11 @@ test('malformed state or unavailable monitor data never leaves a hidden pet',()=
   assert.equal(drop(0,0,[{...main,dpi:0}]),null)
   assert.equal(drop(0,0,[{...main,work:{...main.work,w:-1}}]),null)
 })
+
+test('top drag spends transparent headroom even on a high-DPI upper screen',()=>{
+  const upper=screen(0,-1200,1920,1200,1.5)
+  assert.deepEqual(clampEdgeDrag([400,-900], [main],100),[400,-64])
+  assert.deepEqual(clampEdgeDrag([400,-1400],[main,upper],160),[400,-1296])
+  assert.deepEqual(clampEdgeDrag([400,-70],[main,upper],100),[400,-64])
+  assert.deepEqual(clampEdgeDrag([400,-60],[main,upper],100),[400,-60])
+ })

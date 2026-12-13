@@ -150,6 +150,10 @@ main.compact #pet{width:calc(162px * var(--size));height:calc(162px * var(--size
 .compact .tools button{padding:6px 8px}
 .compact:hover .tools,.compact .tools:focus-within{opacity:1}
 .compact.dragging .tools{opacity:0}
+.compact .stage{top:calc(-1 * var(--top-lift,0px));bottom:var(--top-lift,0px)}
+.compact .tools.belowPet{top:auto;bottom:0}
+.compact .float.liftedPet{top:auto;bottom:calc(34px - var(--top-lift,0px))}
+.compact .float.liftedPet #bubble::after{top:-5px;bottom:auto;transform:rotate(225deg)}
 .pet-menu{position:absolute;z-index:9;top:4px;right:5px;padding:5px;min-width:143px;background:#fffefa;border:1px solid #d9e2dc;border-radius:14px;box-shadow:0 4px 10px #2a40352e}
 .pet-menu button{justify-content:flex-start;width:100%;font-size:13px;padding:8px 10px}
 .native:not(.compact) .settings-header{position:sticky;top:-16px;background:var(--paper);z-index:10;padding:8px 0}

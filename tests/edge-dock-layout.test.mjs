@@ -19,7 +19,7 @@ function harness(native=true,panel=false,reduced=false){
   '@tauri-apps/api/core':{invoke:async(cmd,args)=>{
    calls.push([cmd,args])
    if(cmd==='edge_dock_monitors')return screens
-   if(cmd==='compact_layout')return [...(args.at??[440,280]),1]
+   if(cmd==='compact_layout'){const [x,y]=args.at??[440,280];return [x,y,1,Math.max(0,-y)]}
    throw Error(cmd)
   }},
   './edge-dock':geometry,'./companion-layout':layout,
@@ -100,4 +100,22 @@ test('reduced motion and interruption finish safely in the current native window
    assert.equal(h.calls.length,nativeCalls)
   }finally{h.stop()}
  }
+})
+
+test('top padding becomes a reversible visual lift and the drag stores its final position',async()=>{
+ const h=harness();await h.start()
+ try{
+  h.pet.begin(h.point('pointerdown',610,370))
+  h.pet.travel(h.point('pointermove',610,14))
+  h.pet.end(h.point('pointerup',610,14));await h.tick()
+  assert.equal(h.pet.topLift.value,64)
+  assert.deepEqual(JSON.parse(h.store.get('lancompanion-compact-position')),[440,-64])
+  assert.equal(h.pet.dock.value,null)
+  h.pet.begin(h.point('pointerdown',610,14))
+  h.pet.travel(h.point('pointermove',610,38))
+  h.pet.end(h.point('pointerup',610,38));await h.tick()
+  assert.equal(h.pet.topLift.value,40)
+  h.pet.resetPosition();await h.tick()
+  assert.equal(h.pet.topLift.value,0)
+ }finally{h.stop()}
 })
