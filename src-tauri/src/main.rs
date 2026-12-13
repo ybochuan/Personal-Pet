@@ -158,7 +158,7 @@ async fn foreground_icon(window: WebviewWindow) -> Option<foreground_icons::Fore
 
 use geometry::Area;
 use tauri::{
-    menu::{CheckMenuItem, Menu, MenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::TrayIconBuilder,
     Emitter, Manager, WebviewWindow, WebviewWindowBuilder, WebviewUrl, PhysicalPosition, PhysicalSize,
 };
@@ -345,15 +345,24 @@ fn main() {
             keyboard_activity::keyboard_activity_enabled, keyboard_activity::keyboard_shortcut_take,
             keyboard_activity::keyboard_privacy_set, keyboard_activity::keyboard_visual_take])
         .setup(|app| {
-            let show = MenuItem::with_id(app, "show", "显示 Personal Pet", true, None::<&str>)?;
-            let hide = MenuItem::with_id(app, "hide", "隐藏", true, None::<&str>)?;
+            let show = MenuItem::with_id(app, "show", "显示桌宠", true, None::<&str>)?;
+            let hide = MenuItem::with_id(app, "hide", "隐藏桌宠", true, None::<&str>)?;
             let exit = MenuItem::with_id(app, "exit", "退出 Personal Pet", true, None::<&str>)?;
-            let settings_entry = MenuItem::with_id(app, "settings", "设置", true, None::<&str>)?;
+            let settings_entry = MenuItem::with_id(app, "settings", "打开设置", true, None::<&str>)?;
             let click_through = CheckMenuItem::with_id(
                 app, "mouse-passthrough", "鼠标穿透", cfg!(windows), false, None::<&str>,
             )?;
             let restore = MenuItem::with_id(app, "restore-interaction", "显示并恢复互动", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show, &hide, &settings_entry, &click_through, &restore, &exit])?;
+            let before_interaction = PredefinedMenuItem::separator(app)?;
+            let before_exit = PredefinedMenuItem::separator(app)?;
+            let menu = Menu::with_items(
+                app,
+                &[
+                    &settings_entry, &show, &hide,
+                    &before_interaction, &restore, &click_through,
+                    &before_exit, &exit,
+                ],
+            )?;
             let icon = app.default_window_icon().expect("bundled icon").clone();
             TrayIconBuilder::new()
                 .tooltip("Personal Pet")

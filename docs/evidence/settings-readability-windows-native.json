@@ -1,0 +1,28 @@
+{
+  "engine": "Windows native Tauri/WebView2",
+  "report": [
+    {
+      "colorScheme": "light",
+      "columns": 7,
+      "ratio": 12.2368193772626,
+      "colors": [
+        "#fbf7ef",
+        "#8a4b2a"
+      ],
+      "viewport": 726,
+      "scroll": 711
+    },
+    {
+      "colorScheme": "dark",
+      "columns": 7,
+      "ratio": 13.898403222097652,
+      "colors": [
+        "#202329",
+        "#f0b35c"
+      ],
+      "viewport": 726,
+      "scroll": 711
+    }
+  ],
+  "mousePassthroughRoundTrip": true
+}

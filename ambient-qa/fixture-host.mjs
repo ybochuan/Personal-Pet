@@ -50,7 +50,7 @@ function load(env,blocked){
   const out={}
   cache.set(name,out)
   const local=id=>{
-   if(id==='vue'||id==='lucide-vue-next')return from(id)
+   if(id==='vue'||id==='lucide-vue-next'||id==='motion/mini')return from(id)
    if(id==='@tauri-apps/api/core')return {isTauri:()=>false,invoke:blocked('native invoke')}
    if(id==='@tauri-apps/api/window')return {getCurrentWindow:blocked('native window')}
    if(id==='@tauri-apps/api/event')return {listen:blocked('native listener')}

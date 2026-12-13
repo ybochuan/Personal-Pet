@@ -1,0 +1,66 @@
+[
+  {
+    "section": "theatre",
+    "ratio": 12.24,
+    "px": 13,
+    "theme": "light",
+    "width": 330,
+    "overflow": false
+  },
+  {
+    "section": "calendar",
+    "ratio": 6.78,
+    "px": 12,
+    "theme": "light",
+    "width": 330,
+    "overflow": false
+  },
+  {
+    "section": "theatre",
+    "ratio": 12.24,
+    "px": 13,
+    "theme": "light",
+    "width": 800,
+    "overflow": false
+  },
+  {
+    "section": "calendar",
+    "ratio": 6.78,
+    "px": 12,
+    "theme": "light",
+    "width": 800,
+    "overflow": false
+  },
+  {
+    "section": "theatre",
+    "ratio": 13.9,
+    "px": 13,
+    "theme": "dark",
+    "width": 330,
+    "overflow": false
+  },
+  {
+    "section": "calendar",
+    "ratio": 7.29,
+    "px": 12,
+    "theme": "dark",
+    "width": 330,
+    "overflow": false
+  },
+  {
+    "section": "theatre",
+    "ratio": 13.9,
+    "px": 13,
+    "theme": "dark",
+    "width": 800,
+    "overflow": false
+  },
+  {
+    "section": "calendar",
+    "ratio": 7.29,
+    "px": 12,
+    "theme": "dark",
+    "width": 800,
+    "overflow": false
+  }
+]

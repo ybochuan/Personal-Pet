@@ -18,7 +18,7 @@ html=html.replace(/<script[^>]*src="\/([^"]+\.js)"[^>]*><\/script>/,(_,p)=>{
  return '<script type="module">window.__ROLES__='+data+';\n'+js+'</script>'
 }).replace(/<link[^>]*href="\/([^"]+\.css)"[^>]*>/,(_,p)=>'<style>'+read('dist/'+p,'utf8')+'</style>')
 if(!html.includes('window.__ROLES__=') || !html.includes('<style>'))throw Error('Inline build failed')
-const notice = ["KuroCat", "Lucide", "Vue", "Tauri-API"].map(id => id + "\n" + read("dist/third-party/" + id + "-LICENSE.txt", "utf8").trim()).join("\n\n")
+const notice = ["KuroCat", "Lucide", "Vue", "Tauri-API", "Motion"].map(id => id + "\n" + read("dist/third-party/" + id + "-LICENSE.txt", "utf8").trim()).join("\n\n")
 html = html.replace("</head>", () => "<!-- Third-party notices\n" + notice + "\n--></head>")
 write('Personal Pet.html',html)
 console.log('Personal Pet.html:',Buffer.byteLength(html),'bytes (offline)')

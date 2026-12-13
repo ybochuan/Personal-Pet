@@ -99,7 +99,7 @@ test('LanRAG, scripts and VS Code use typed signals only; unknown exit status is
 
 test('all bundled JSON examples pass the runtime contract', async () => {
   const { parseFrame } = await contract()
-  const samples = read('samples.ndjson').trim().split('\n').map(parseFrame)
+  const samples = read('samples.ndjson').trim().split(/\r?\n/).map(parseFrame)
   assert.equal(new Set(samples.map(s => s.event)).size, 7)
   assert.equal(new Set(samples.map(s => s.source)).size, 4)
 })

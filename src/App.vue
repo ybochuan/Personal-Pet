@@ -19,6 +19,7 @@ import RolePackPicker from './RolePackPicker.vue'
 import TodayLocalPanel from './TodayLocalPanel.vue'
 import CalendarWorkspace from './CalendarWorkspace.vue'
 import SettingsNavigation from './SettingsNavigation.vue'
+import {animateSettingsPanel} from './settings-motion'
 import {DEFAULT_SETTINGS_SECTION,type SettingsSection} from './settings-navigation'
 import WeatherTheatrePanel from './WeatherTheatrePanel.vue'
 import {useLiveWeather} from './use-live-weather'
@@ -59,6 +60,10 @@ async function togglePassThrough(){
 const liveWeather=useLiveWeather()
 const weatherLayer=computed(()=>liveWeather.decision.value.layer)
 const panel=ref(!native||getCurrentWindow().label==='settings'), hidden=ref(document.hidden), idleSupported=ref(false)
+watch([panel,settingsSection],([open,section],_,onCleanup)=>{
+  if(!open)return
+  onCleanup(animateSettingsPanel(document.getElementById('settings-panel-'+section)))
+},{flush:'post'})
 const pets=ref<LoadedPet[]>([]), selected=ref(''), error=ref('')
 const quiet=ref(false),eco=ref(false)
 try {
@@ -796,11 +801,11 @@ onUnmounted(()=>{
 
 <template>
 <div v-if="error" role="alert">{{error}}</div>
-<main v-if="pet" :data-role="pet.id" :data-context="contextEnabled" :data-context-playing="contextPlaying" :data-state="pose" :data-keyboard="keyboard" :data-scale="scale" :data-autoplay="autoplay" :class="{native,compact:!panel,hidden,quiet,eco,dragging,docked:!!dock,windowTucked}" :style="{'--accent':pet.accent,'--size':scale/100}">
-  <header v-if="panel">
+<main v-if="pet" :data-role="pet.id" :data-context="contextEnabled" :data-context-playing="contextPlaying" :data-state="pose" :data-keyboard="keyboard" :data-scale="scale" :data-autoplay="autoplay" :class="{native,compact:!panel,hidden,quiet,eco,dragging,docked:!!dock,windowTucked,'settings-shell':panel}" :data-active-settings="panel?settingsSection:undefined" :style="{'--accent':pet.accent,'--size':scale/100}">
+  <header v-if="panel" class="settings-header">
     <div class="brand" @pointerdown="native&&$event.button===0&&nativeCommand('drag')"><PawPrint :size="20"/><b>Personal Pet</b></div>
     <span class="mode">{{native?'桌面设置':'离线预览'}} · {{desktopText}}</span>
-    <button v-if="native" title="收起设置" @click="setPanel(false)"><X/></button>
+    <button v-if="native" type="button" title="收起设置" aria-label="收起设置" @click="setPanel(false)"><X/></button>
   </header>
   <div v-if="!panel" class="tools">
     <button title="拖动桌宠" @pointerdown="begin" @pointermove="travel" @pointerup="end" @lostpointercapture="end"><GripHorizontal/></button>
@@ -817,7 +822,7 @@ onUnmounted(()=>{
   </div>
   <div class="layout" :class="{'settings-layout':panel}">
     <SettingsNavigation v-if="panel" v-model="settingsSection"/>
-    <section class="scene" aria-label="伙伴互动">
+    <section class="scene" :class="{'settings-preview':panel}" aria-label="伙伴互动">
       <div v-if="panel" class="caption"><b>{{pet.name}}</b><span role="status">{{theatre?.label??(eventCue?demoEventPlans[eventCue].label:labels[pose])}}</span></div>
       <div class="stage">
         <div v-if="panel" class="terrain" aria-hidden="true">
@@ -838,12 +843,14 @@ onUnmounted(()=>{
       <div v-if="panel" class="tip">{{demo?'困倦 → 熟睡 → 苏醒':quiet?'安静陪伴，不弹气泡':native?'桌宠仍在原位，当前为设置预览':'按住拖动，轻点摸头'}}</div>
     </section>
     <aside v-if="panel" class="settings-content">
-      <section v-show="settingsSection==='today'" role="tabpanel" id="settings-panel-today" aria-labelledby="settings-tab-today" tabindex="0">
-        <CalendarWorkspace/>
-        <TodayLocalPanel :muted="quiet||hidden" :task-storage="taskStorage" :live-weather="liveWeather" />
+      <section v-show="settingsSection==='today'" role="tabpanel" id="settings-panel-today" data-settings-panel="today" aria-labelledby="settings-tab-today" tabindex="0">
+        <div class="settings-group"><CalendarWorkspace/></div>
+        <div class="settings-group"><TodayLocalPanel :muted="quiet||hidden" :task-storage="taskStorage" :live-weather="liveWeather" /></div>
       </section>
-      <section v-show="settingsSection==='pet'" role="tabpanel" id="settings-panel-pet" aria-labelledby="settings-tab-pet" tabindex="0">
-      <h2>外观与桌面</h2>
+      <section v-show="settingsSection==='pet'" role="tabpanel" id="settings-panel-pet" data-settings-panel="pet" aria-labelledby="settings-tab-pet" tabindex="0">
+      <h2>桌宠</h2>
+      <div class="settings-group">
+      <h3 class="settings-group-title">尺寸</h3>
       <div class="size-row" aria-label="桌宠大小">
         <b>桌宠大小</b><button data-size-down title="缩小" @click="resize(scale-10)" :disabled="scale<=70"><Minus/></button>
         <output aria-live="polite">{{scale}}%</output>
@@ -851,9 +858,14 @@ onUnmounted(()=>{
         <button data-size-reset @click="resize(100)">重置</button>
         <button v-if="!native" data-center @click="resetPosition">居中</button>
       </div>
-      <h2>KuroCat 皮肤</h2>
+      </div>
+      <div v-if="pet.id==='inkcat'" class="settings-group">
+      <h3 class="settings-group-title">KuroCat 皮肤</h3>
       <div v-if="pet.id==='inkcat'" class="settings kuro-skins" aria-label="KuroCat 官方皮肤"><button data-skin="black" :aria-pressed="kuroSkin==='black'" @click="kuroSkin='black'">原版黑猫</button><button data-skin="shorthair" :aria-pressed="kuroSkin==='shorthair'" @click="kuroSkin='shorthair'">原版短毛</button></div>
       <RolePackPicker v-if="pet.id==='inkcat'" :active="kuroSkin" :suspended="hidden" @apply="kuroSkin=$event"/>
+      </div>
+      <div class="settings-group">
+      <h3 class="settings-group-title">桌面行为</h3>
       <div class="settings">
         <button id="quiet" :aria-pressed="quiet" @click="toggleQuiet"><VolumeX/>安静模式<i/></button>
         <button id="eco" :aria-pressed="eco" @click="eco=!eco"><Leaf/>低功耗<i/></button>
@@ -865,10 +877,12 @@ onUnmounted(()=>{
         <p>开启后可以点到小猫背后的窗口；要重新拖动小猫，请在此关闭，或从系统托盘恢复互动。</p>
         <p v-if="passThroughError" role="alert">{{passThroughError}}</p>
       </div>
+      </div>
       </section>
-      <section v-show="settingsSection==='privacy'" role="tabpanel" id="settings-panel-privacy" aria-labelledby="settings-tab-privacy" tabindex="0">
+      <section v-show="settingsSection==='privacy'" role="tabpanel" id="settings-panel-privacy" data-settings-panel="privacy" aria-labelledby="settings-tab-privacy" tabindex="0">
       <h2>联动与隐私</h2>
-      <div class="focus-controls">
+      <div class="settings-group focus-controls">
+        <h3 class="settings-group-title">键盘与键帽</h3>
         <button id="focus-keys" :aria-pressed="keyboard" :disabled="keyboardPending||quiet&&!keyboard" @click="toggleKeyboard">
           <span>{{native?'全局按键互动':'按键互动（窗口内预览）'}}</span><small>{{keyboardPending?'更新中':keyboard?'本次已开':'默认关闭'}}</small>
         </button>
@@ -884,6 +898,8 @@ onUnmounted(()=>{
         <p v-if="keyboardWarning" role="status">{{keyboardWarning}}</p>
       </div>
       <div v-if="native" class="focus-controls context-controls">
+        <div class="settings-group">
+        <h3 class="settings-group-title">前台应用</h3>
         <button id="app-context" :aria-pressed="contextEnabled" :disabled="contextPending||quiet&&!contextEnabled" @click="setContext(!contextEnabled)">
           <span>前台应用联动</span><small>{{contextPending?'更新中':contextEnabled?'本次已开 · 停止':quiet?'安静中 · 已关闭':'默认关闭 · 开启'}}</small>
         </button>
@@ -895,11 +911,13 @@ onUnmounted(()=>{
           <p>两项独立授权，默认关闭。只读取已授权前台应用的窗口图标，不读取窗口内容。</p>
         </div>
       </div>
-      <LocalReadPanel v-if="!hidden" :disabled="quiet" @react="onLocalReading"/>
+      </div>
+      <div v-if="!hidden" class="settings-group"><LocalReadPanel :disabled="quiet" @react="onLocalReading"/></div>
       </section>
-      <section v-show="settingsSection==='theatre'" role="tabpanel" id="settings-panel-theatre" aria-labelledby="settings-tab-theatre" tabindex="0">
+      <section v-show="settingsSection==='theatre'" role="tabpanel" id="settings-panel-theatre" data-settings-panel="theatre" aria-labelledby="settings-tab-theatre" tabindex="0">
       <h2>动作与剧场</h2>
-      <WeatherTheatrePanel :muted="quiet||hidden" @play="playWeather"/>
+      <div class="settings-group"><WeatherTheatrePanel :muted="quiet||hidden" @play="playWeather"/></div>
+      <div class="settings-group">
       <button id="quick" @click="quick">
         <component :is="demo?RotateCcw:MoonStar"/>{{demo?'停止演示':'演示入睡'}}<span>7 秒</span>
       </button>
@@ -913,7 +931,8 @@ onUnmounted(()=>{
         </div>
         <p class="theatre-hint" aria-live="polite">{{theatre?.hint??(autoplay?(quiet?'安静模式暂停轮播':'按顺序轮播，手动互动优先。'):"点动作可重播。拖动猫可移动，轻点可摸摸头。")}}</p>
       </div>
-  <section class="events">
+      </div>
+  <section class="events settings-group">
     <h2>情景<span>{{native?'本机联动 · 不保存历史':'离线预演 · 不读取其他应用'}}</span></h2>
     <div class="scene-origin">
       <b>{{native?'实际触发':'本页互动'}}</b>
@@ -977,18 +996,14 @@ onUnmounted(()=>{
 .story-group summary{padding:7px 9px;cursor:pointer}
 .story-group summary small{opacity:.68;margin-inline-start:4px}
 .story-group-actions{padding:2px 8px 5px}
-main:not(.compact) .settings-layout{grid-template-columns:124px minmax(190px,.78fr) minmax(0,1.22fr)}
-.settings-content{min-width:0}.settings-content>section>h2{margin:0 0 14px}
-.settings-content>section:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:6px}
 @media(max-width:880px){
- main:not(.compact) .settings-layout{grid-template-columns:minmax(140px,.6fr) minmax(0,1.4fr)}
- .settings-layout>:first-child{grid-column:1/-1}
  .settings-layout .scene{min-height:220px}
 }
 @media(max-width:700px){
- main:not(.compact) .settings-layout{grid-template-columns:minmax(0,1fr)}
  .settings-layout .scene{height:245px;min-height:0}
  .settings-layout .stage{min-height:155px}
  .settings-layout .scene #pet{max-width:200px;max-height:200px}
 }
 </style>
+
+<style src="./settings-shell.css"></style>

@@ -11,7 +11,7 @@ test('Personal Pet is the only visible brand, not a new profile or protocol', ()
   assert.match(read('index.html'), /<title>Personal Pet<\/title>/)
   assert.match(read('src/App.vue'), /<b>Personal Pet<\/b>/)
   const rust = read('src-tauri/src/main.rs')
-  for (const name of ['显示 Personal Pet', '退出 Personal Pet', 'Personal Pet · 设置与演示', '.tooltip("Personal Pet")']) assert.ok(rust.includes(name))
+  for (const name of ['退出 Personal Pet', 'Personal Pet · 设置与演示', '.tooltip("Personal Pet")']) assert.ok(rust.includes(name))
   for (const file of ['src/App.vue','src/TodayLocalPanel.vue','src-tauri/src/main.rs','src-tauri/tauri.conf.json','index.html','integrations/mv3/manifest.json','integrations/event-v1.schema.json']) {
     assert.doesNotMatch(read(file), /岚伴|LanCompanion|Personal Pet · Personal Pet/, file)
   }

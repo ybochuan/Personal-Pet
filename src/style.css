@@ -2,8 +2,8 @@
 *{box-sizing:border-box}body,h2,p{margin:0}body:not(:has(.native)){background:#f3f5ef}
 body:not(:has(.native)) #app{min-height:100svh;display:grid;align-items:center;padding:32px 16px}
 main{width:min(880px,100%);margin:auto;background:var(--paper);border:1px solid #e4e9df;border-radius:30px;padding:22px;box-shadow:0 22px 60px -30px #29413225}
-header,.brand,.caption,.settings,button,.choices,.tip,h2,.actions,.callout,.tools,.events p{display:flex;align-items:center}
-header{justify-content:space-between;gap:10px;margin:0 4px 20px}
+.settings-header,.brand,.caption,.settings,button,.choices,.tip,h2,.actions,.callout,.tools,.events p{display:flex;align-items:center}
+.settings-header{justify-content:space-between;gap:10px;margin:0 4px 20px}
 .brand{gap:9px;color:var(--green)}.brand svg{background:#e0eddf;padding:7px;width:36px;height:36px;border-radius:13px;transform:rotate(-10deg)}
 .brand b{font-size:20px;letter-spacing:.04em}.brand span{font-weight:550;font-size:15px;letter-spacing:-.02em}
 .mode,.hint,.tip,h2 span,.events p{font-size:12px;font-weight:400;color:var(--sub)}
@@ -66,7 +66,7 @@ h2{font-size:15px;gap:14px;line-height:1.6;flex-wrap:wrap}
 .callout{font-size:13px;line-height:1.6}.callout button{font-size:13px;padding:6px 10px}
 main.native{border-radius:19px;padding:16px;width:100%;box-shadow:none}
 .native:not(.compact){min-height:100vh}
-.native:not(.compact) header{margin-bottom:12px}
+.native:not(.compact) .settings-header{margin-bottom:12px}
 .native .layout{gap:17px}
 main.compact{background:transparent;border:none;padding:0;height:100vh}
 .compact .scene{width:100%;min-height:0;height:100vh;background:transparent;overflow:visible}
@@ -79,7 +79,7 @@ main.compact{background:transparent;border:none;padding:0;height:100vh}
  .layout{grid-template-columns:1fr;gap:15px}.scene{min-height:280px}
  .caption{left:14px;top:10px}.float{top:17%}#pet{width:174px;height:174px;margin-top:30px}
  .tip{bottom:11px}.brand{gap:6px}.brand span{font-size:13px}.brand b{font-size:18px}.mode{font-size:11px}
- .brand svg{width:30px;height:30px}header{margin:0 0 13px}.terrain:before{width:190px;height:190px}
+ .brand svg{width:30px;height:30px}.settings-header{margin:0 0 13px}.terrain:before{width:190px;height:190px}
  aside{padding:0}.choices{margin:7px 0}.choices button{justify-content:center}.choices img{width:34px;height:34px}
  .choices svg{margin-left:0}.settings{flex-direction:row;gap:12px;margin-bottom:6px}
  .settings button{font-size:13px;gap:5px}.hint{margin:7px 0 0}#quick{padding:11px}
@@ -138,7 +138,7 @@ main.compact #pet{width:calc(162px * var(--size));height:calc(162px * var(--size
 .compact.dragging .tools{opacity:0}
 .pet-menu{position:absolute;z-index:9;top:4px;right:5px;padding:5px;min-width:143px;background:#fffefa;border:1px solid #d9e2dc;border-radius:14px;box-shadow:0 4px 10px #2a40352e}
 .pet-menu button{justify-content:flex-start;width:100%;font-size:13px;padding:8px 10px}
-.native:not(.compact) header{position:sticky;top:-16px;background:var(--paper);z-index:10;padding:8px 0}
+.native:not(.compact) .settings-header{position:sticky;top:-16px;background:var(--paper);z-index:10;padding:8px 0}
 .native .brand{cursor:move;user-select:none}
 .size-row{display:flex;align-items:center;gap:4px;margin:0 0 13px;flex-wrap:wrap}
 .size-row b{font-size:14px;margin-right:auto}

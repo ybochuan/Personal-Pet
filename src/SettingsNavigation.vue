@@ -1,27 +1,18 @@
 <script setup lang="ts">
-import {nextTick,onMounted,onUnmounted,ref} from 'vue'
+import {nextTick,ref} from 'vue'
 import {DEFAULT_SETTINGS_SECTION,settingsSections,settingsTabTarget} from './settings-navigation'
 import type {SettingsOrientation,SettingsSection} from './settings-navigation'
+import {PawPrint,CalendarDays,Clapperboard,Shield} from 'lucide-vue-next'
+
+const icons={pet:PawPrint,today:CalendarDays,theatre:Clapperboard,privacy:Shield}
 
 const section=defineModel<SettingsSection>({default:DEFAULT_SETTINGS_SECTION})
 const {idPrefix='settings'}=defineProps<{idPrefix?:string}>()
-const orientation=ref<SettingsOrientation>('vertical')
+const orientation:SettingsOrientation='horizontal'
 const list=ref<HTMLElement|null>(null)
-let narrow: MediaQueryList|undefined
-
-function syncOrientation(){
-  orientation.value=narrow?.matches?'horizontal':'vertical'
-}
-onMounted(()=>{
-  narrow=window.matchMedia('(max-width: 880px)')
-  syncOrientation()
-  narrow.addEventListener('change',syncOrientation)
-})
-onUnmounted(()=>narrow?.removeEventListener('change',syncOrientation))
-
 async function onKeyDown(event:KeyboardEvent, from:SettingsSection){
   if(event.altKey||event.ctrlKey||event.metaKey||event.shiftKey) return
-  const target=settingsTabTarget(from,event.key,orientation.value)
+  const target=settingsTabTarget(from,event.key,orientation)
   if(!target) return
   event.preventDefault()
   section.value=target
@@ -37,19 +28,19 @@ async function onKeyDown(event:KeyboardEvent, from:SettingsSection){
       :aria-selected="section===item.id" :aria-controls="idPrefix+'-panel-'+item.id"
       :tabindex="section===item.id ? 0 : -1"
       @click="section=item.id" @keydown="onKeyDown($event,item.id)">
-      {{item.label}}
+      <component :is="icons[item.id]" aria-hidden="true"/>
+      <span>{{item.label}}</span>
     </button>
   </div>
 </template>
 
 <style scoped>
-.settings-navigation{display:grid;gap:4px;min-inline-size:0;align-content:start}
-.settings-navigation button{display:block;appearance:none;inline-size:100%;min-inline-size:0;min-block-size:38px;padding:7px 10px;border:1px solid transparent;border-radius:9px;background:transparent;color:inherit;text-align:start;font-size:13px;line-height:1.35;cursor:pointer}
-.settings-navigation button:hover{border-color:var(--line)}
-.settings-navigation button[aria-selected="true"]{border-color:currentColor;color:var(--green);font-weight:700}
-.settings-navigation button:focus-visible{outline:2px solid var(--green);outline-offset:2px}
-@media(max-width:880px){
-  .settings-navigation{grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.5fr)}
-  .settings-navigation button{text-align:center;padding-inline:4px}
+.settings-navigation{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.45fr);gap:4px;min-inline-size:0;padding:4px;background:var(--settings-track);border:1px solid var(--line);border-radius:var(--settings-radius)}
+.settings-navigation button{position:relative;min-inline-size:0;min-block-size:44px;padding:6px 4px;border:1px solid transparent;border-radius:8px;line-height:1.25;white-space:nowrap;color:var(--sub);font-size:13px}
+.settings-navigation button:hover{color:var(--settings-text);background:var(--settings-hover)}
+.settings-navigation button[aria-selected="true"]{color:var(--settings-action);background:var(--settings-surface);border-color:var(--line);font-weight:700;box-shadow:var(--settings-shadow)}
+@media(max-width:490px){
+  .settings-navigation button{flex-direction:column;gap:3px;font-size:12px}
+  .settings-navigation button svg{width:15px;height:15px}
 }
 </style>

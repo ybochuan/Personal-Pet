@@ -1,0 +1,263 @@
+/* The settings surface owns these tokens. The compact desktop pet never inherits them. */
+.settings-shell {
+  --settings-page: #fbf7ef;
+  --settings-action: #8a4b2a;
+  --settings-window: #eee5d8;
+  --settings-surface: #fffcf6;
+  --settings-track: #f4ede2;
+  --settings-hover: #eee0d0;
+  --settings-selected: #f3e1cf;
+  --settings-text: #352820;
+  --settings-muted: #665749;
+  --settings-border: #ded1c1;
+  --settings-on-action: #fff8ec;
+  --settings-focus: #8a4b2a;
+  --settings-radius: 12px;
+  --settings-space: clamp(12px, 2vw, 20px);
+  --settings-shadow: 0 1px 3px rgb(50 32 18 / .09);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  .settings-shell {
+    --settings-page: #202329;
+    --settings-action: #f0b35c;
+    --settings-window: #17191e;
+    --settings-surface: #272b31;
+    --settings-track: #1b1e23;
+    --settings-hover: #34343a;
+    --settings-selected: #3e342a;
+    --settings-text: #f2e9dc;
+    --settings-muted: #c3b8aa;
+    --settings-border: #494748;
+    --settings-on-action: #282017;
+    --settings-focus: #f0b35c;
+    --settings-shadow: 0 1px 3px rgb(0 0 0 / .26);
+    color-scheme: dark;
+  }
+  body:has(.settings-shell):not(:has(.native)) { background: #17191e; }
+}
+body:has(.settings-shell):not(:has(.native)) #app { align-items: start; }
+main.settings-shell {
+  background: var(--settings-page);
+  border-color: var(--settings-border);
+  border-radius: 18px;
+  padding: var(--settings-space);
+}
+.settings-header, .settings-navigation, .settings-content {
+  --paper: var(--settings-page);
+  --line: var(--settings-border);
+  --green: var(--settings-action);
+  --sub: var(--settings-muted);
+  --surface: var(--settings-surface);
+  --muted: var(--settings-muted);
+  color: var(--settings-text);
+  font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;
+}
+main.settings-shell > .settings-header {
+  margin: 0 0 12px;
+  min-block-size: 42px;
+  gap: 8px;
+}
+main.settings-shell.native > .settings-header {
+  top: 0;
+  background: var(--settings-page);
+}
+.settings-header .brand { gap: 8px; color: var(--settings-text); }
+.settings-header .brand b { font-size: clamp(16px, 2.2vw, 20px); letter-spacing: 0; }
+.settings-header .brand svg {
+  flex: none;
+  color: var(--settings-action);
+  background: var(--settings-selected);
+  transform: none;
+}
+.settings-header .mode {
+  margin-inline-start: auto;
+  text-align: end;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.settings-header > button { min-inline-size: 36px; min-block-size: 36px; padding: 6px; }
+main.settings-shell .layout.settings-layout {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--settings-space);
+}
+.settings-layout > .settings-navigation { grid-column: 1 / -1; }
+.settings-shell[data-active-settings="today"] .settings-preview { display: none; }
+.settings-shell .settings-content { min-inline-size: 0; }
+@media (min-width: 720px) {
+  main.settings-shell:not([data-active-settings="today"]) .layout.settings-layout {
+    grid-template-columns: minmax(230px, .82fr) minmax(0, 1.18fr);
+  }
+  .settings-shell .settings-preview { align-self: start; }
+}
+.settings-content [data-settings-panel] { min-inline-size: 0; }
+.settings-content [data-settings-panel] > h2 {
+  margin: 0 0 12px;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.settings-group {
+  min-inline-size: 0;
+  margin-block-end: 12px;
+  padding: clamp(10px, 2vw, 16px);
+  color: var(--settings-text);
+  background: var(--settings-surface);
+  border: 1px solid var(--line);
+  border-radius: var(--settings-radius);
+  overflow-wrap: anywhere;
+}
+.settings-group:last-child { margin-block-end: 0; }
+.settings-group-title { margin: 0 0 10px; font-size: 15px; font-weight: 650; }
+.settings-content .settings { gap: 4px; margin: 0; flex-direction: column; }
+.settings-content .settings button { min-block-size: 38px; padding-inline: 8px; }
+.settings-content .settings svg, .settings-content .events svg { color: var(--settings-action); }
+.settings-content .settings i { flex-shrink: 0; background: var(--line); }
+.settings-content .settings [aria-pressed="true"] i { background: var(--settings-action); }
+.settings-content .kuro-skins { flex-flow: row wrap; gap: 6px; margin-bottom: 10px; }
+.settings-content .kuro-skins button { width: auto; border: 1px solid var(--line); }
+.settings-content .size-row { margin: 0; }
+.settings-content .size-row button,
+.settings-content :is(.demo-group, .story-drawer, .local-excerpt, .story-note, .read-box) {
+  background: var(--settings-track);
+  border-color: var(--line);
+}
+.settings-content .size-row button { min-inline-size: 36px; }
+.settings-content .focus-controls:not(.settings-group) { margin-top: 10px; padding: 0; }
+.settings-content .focus-controls button { min-block-size: 40px; text-align: start; }
+.settings-content .focus-controls button small { text-align: end; }
+.settings-content .focus-controls p { color: var(--sub); margin-block-end: 8px; }
+.settings-content .focus-controls p:last-child { margin-block-end: 0; }
+.settings-content .focus-controls [aria-label="原图标联动"] { margin-top: 8px; }
+.settings-content .focus-controls [aria-label="原图标联动"] button + button,
+.settings-content .key-practice + button,
+.settings-content #keycap-privacy { margin-top: 6px; }
+.settings-content .key-practice { background: var(--settings-track); }
+.settings-content .local-excerpt, .settings-content .today-local { margin: 0; }
+.settings-content .local-excerpt textarea,
+.settings-content :is(input:not([type]),input[type="text"],input[type="date"],input[type="time"],select) {
+  background: var(--settings-page);
+  color: var(--settings-text);
+  border-color: var(--line);
+}
+.settings-content :is(input[type="checkbox"],input[type="radio"]) { accent-color: var(--settings-action); }
+.settings-content :is(select,input[type="file"]) { max-inline-size: 100%; }
+.settings-content .theatre { padding-top: 0; border-top: 0; }
+.settings-content .events { padding: clamp(10px, 2vw, 16px); }
+.settings-content .story-board { grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr)); }
+.settings-content .demo-board { grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); }
+.settings-content .scene-origin,
+.settings-content :is(.actions button, .story-choices button, .story-group button, .callout button, .read-controls button) {
+  background: var(--settings-track);
+  border-color: var(--line);
+  color: var(--settings-text);
+}
+.settings-content .scene-origin { border-inline-start-color: var(--settings-action); }
+.settings-content .events .scene-origin p { color: var(--sub); }
+.settings-content :is(button[aria-pressed="true"], button[aria-checked="true"]) {
+  color: var(--settings-action);
+  background: var(--settings-selected);
+}
+.settings-content :is(#quick, #autoplay[aria-pressed="true"], button[data-role-apply]:not(:disabled)) {
+  color: var(--settings-on-action);
+  background: var(--settings-action);
+}
+.settings-shell :is(.settings-header, .settings-navigation, .settings-content) button:not(:disabled):not([aria-selected="true"]):hover {
+  background: var(--settings-hover);
+  color: var(--settings-text);
+}
+.settings-shell :is(.settings-header, .settings-navigation, .settings-content) :is(button,input,select,summary,textarea,[tabindex]):focus-visible {
+  outline: 2px solid var(--settings-focus);
+  outline-offset: 2px;
+}
+.settings-content [data-settings-panel="today"] .pet-calendar__header { margin: 0; }
+.settings-content [data-settings-panel="today"] .pet-calendar__controls button { padding-inline: 6px; }
+.settings-content [data-settings-panel="today"] .pet-calendar__day {
+  color: var(--settings-text);
+  border-color: transparent;
+}
+.settings-content [data-settings-panel="today"] .pet-calendar__day:is(:hover,[aria-pressed="true"]) {
+  color: var(--settings-action);
+  background: var(--settings-selected);
+}
+.settings-content [data-settings-panel="today"] .pet-calendar__day[aria-pressed="true"] { border-color: currentColor; }
+@media (max-width: 390px) {
+  .settings-header .mode { font-size: 11px; }
+  .settings-content .focus-controls button { flex-wrap: wrap; justify-content: space-between; }
+}
+.settings-content .live-weather .weather-reading,
+.settings-content .today-local .today-card {
+  background: var(--settings-track);
+  border-color: var(--line);
+}
+.settings-content .live-weather .current .condition {
+  background: var(--settings-selected);
+  color: var(--settings-action);
+}
+.settings-content :is(.live-weather, .today-card) :is(.weather-actions button, .weather-refresh, .weather-choices button, li button) {
+  background: var(--settings-surface);
+  border: 1px solid var(--line);
+  color: var(--settings-text);
+}
+.settings-content .live-weather .pick-area input,
+.settings-content .today-card input {
+  background: var(--settings-page);
+  border-color: var(--line);
+}
+.settings-content .today-card button[type="submit"] {
+  background: var(--settings-action);
+  color: var(--settings-on-action);
+}
+.settings-content .today-local .today-card .issue { color: var(--settings-action); }
+
+/* Readability tokens are scoped to the settings window, not the pet stage. */
+.settings-shell { --settings-control-border: #9a8572; }
+@media (prefers-color-scheme: dark) {
+  .settings-shell { --settings-control-border: #827b76; }
+}
+.settings-content .showroom button {
+  background: var(--settings-track);
+  color: var(--settings-text);
+  border-color: var(--settings-border);
+  font-size: 13px;
+}
+.settings-content .showroom h3,
+.settings-content .showroom p { font-size: 13px; }
+.settings-content .showroom p,
+.settings-content .key-practice small {
+  color: var(--settings-muted);
+  opacity: 1;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.settings-content .showroom button[aria-pressed="true"] {
+  color: var(--settings-action);
+  background: var(--settings-selected);
+  border-color: currentColor;
+  font-weight: 650;
+}
+.settings-content .showroom #autoplay[aria-pressed="true"] {
+  color: var(--settings-on-action);
+  background: var(--settings-action);
+}
+.settings-content [data-settings-panel="today"] .pet-calendar__day--adjacent {
+  color: var(--settings-muted);
+  opacity: 1;
+}
+.settings-content [data-settings-panel="today"] .pet-calendar__day small {
+  opacity: 1;
+  font-size: 12px;
+}
+.settings-content [data-settings-panel="today"] .pet-calendar__day b {
+  font-size: 10px;
+}
+.settings-content :is(input,textarea)::placeholder {
+  color: var(--settings-muted);
+  opacity: 1;
+}
+.settings-content :is(input:not([type]),input[type="text"],input[type="date"],input[type="time"],select,textarea) {
+  border-color: var(--settings-control-border);
+}
+.settings-content .settings i { background: var(--settings-control-border); }
+.settings-content .settings i::after { background: var(--settings-surface); }
+.settings-content .settings [aria-pressed="true"] i::after { background: var(--settings-on-action); }
